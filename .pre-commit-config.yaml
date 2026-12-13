@@ -1,0 +1,40 @@
+# pre-commit hooks for Warden. Install once: uv run pre-commit install
+# Run on everything: ./scripts/tasks.ps1 precommit   (uv run pre-commit run --all-files)
+#
+# Every `rev` is frozen to a full commit SHA (`pre-commit autoupdate --freeze`), with the tag in
+# the trailing comment. A tag can be moved to different code by whoever controls the repo; a SHA
+# cannot. Update deliberately with: uv run pre-commit autoupdate --freeze
+minimum_pre_commit_version: "4.0.0"
+default_install_hook_types: [pre-commit]
+# Results files are measured records: never rewrite them (CLAUDE.md, "never invent results").
+exclude: ^evals/results/
+
+repos:
+  # Lint + format. Keep this tag equal to the ruff version in uv.lock, so the hook and
+  # `uv run ruff` agree.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # frozen: v0.17.7
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  # Secret scanner (system-design.md section 8: "secret scanner in pre-commit").
+  # Scans only what is staged for this commit. --redact keeps a found secret out of the output.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1 (pinned by hand: autoupdate only sees tags on the default branch)
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md] # two trailing spaces are a Markdown line break
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: check-merge-conflict
+      - id: detect-private-key

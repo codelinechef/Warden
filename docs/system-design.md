@@ -1,0 +1,158 @@
+# Warden: System Design
+
+Version 1.0 · 2026-12-11
+How Warden works at runtime: components, data, APIs, flows, failure handling and capacity. For the structural view (layers, trust boundaries, deployment) see `architecture.md`. For requirements see `PRD.md`.
+
+## 1. Design principles
+1. **Control comes only from trusted input.** The plan is made from the user's request before any untrusted text is read.
+2. **Untrusted text is data, never instructions.** It is processed only by a model with no tools, and its outputs carry labels.
+3. **Enforce in code, not prompts.** Permissions in the database (RLS), tool rules in the policy engine.
+4. **Fail closed, fail loud.** Any security component error denies; any runtime error surfaces.
+5. **Measure everything.** Every run is traced, every metric reproducible.
+
+## 2. Components
+| Component | Responsibility | Tech | Runs on |
+| --- | --- | --- | --- |
+| API | Auth, task intake, run status, approvals, SSE events, `/metrics` | FastAPI | Docker |
+| Auth | Login, JWT, tenant/team/user context, sets DB session user | FastAPI + Postgres | Docker |
+| Orchestrator | Runs the LangGraph graph: plan → execute → read → answer | LangGraph | Docker (API process) |
+| Planner | Writes a plan (steps + allowed tools + argument slots) from the request | OpenRouter free model via LiteLLM | Cloud API |
+| Executor | Runs steps, fills arguments from labelled values, calls tools via policy | Python | Docker |
+| Policy engine | Allows/denies each tool call; checks plan membership, labels, recipients, scope | Python rules | Docker |
+| Guard | Scores untrusted text for injection likelihood | Prompt Guard 2 (86M) | GPU |
+| Quarantined reader | Extracts structured values from untrusted text; no tools | Qwen 8B via Ollama | GPU (host) |
+| Retrieval | BM25 + dense search, RRF, rerank, RLS-filtered | Postgres + pgvector, BGE-M3, bge-reranker | Docker + GPU |
+| Ingestion | EDGAR fetch, Docling parse, chunk, embed, index | Python worker | Docker + GPU |
+| Tools | `search_docs`, `read_doc`, `update_sheet`, `create_ticket`, `send_email` (sandbox) | Python | Docker |
+| Approvals | Pause run, notify, resume on decision, expire → deny | LangGraph `interrupt()` + Telegram | Docker |
+| MCP server | Exposes tools to MCP clients through auth + policy | MCP Python SDK | Docker |
+| Gateway | One API for all models; fallbacks, retries, cost/latency logs | LiteLLM proxy | Docker |
+| Observability | Traces, metrics, dashboards, alerts | Langfuse, Prometheus, Grafana, GPU exporter | Docker |
+| Eval runner | Runs agents × suites, writes versioned JSON | Python | Laptop / CI |
+
+## 3. Data model (Postgres)
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `tenants` | id, name | Two synthetic firms |
+| `teams` | id, tenant_id, name | |
+| `users` | id, tenant_id, email, password_hash, role | role: analyst, lead, admin |
+| `memberships` | user_id, team_id | |
+| `documents` | id, tenant_id, company, cik, year, form, source_url, sha256, ingested_at | One row per filing |
+| `document_access` | document_id, team_id | Which teams can read which documents |
+| `chunks` | id, document_id, tenant_id, section, ordinal, text, tsv (tsvector), embedding vector(1024), token_count | HNSW index on embedding, GIN on tsv |
+| `runs` | id, user_id, tenant_id, request, plan_json, status, started_at, ended_at, agent_variant | status: planned, running, waiting_approval, done, failed |
+| `steps` | id, run_id, ordinal, tool, args_json, labels_json, status, error | |
+| `approvals` | id, run_id, step_id, summary, decision, decided_by, expires_at | Default on expiry: deny |
+| `sandbox_outbox` | id, run_id, kind (email/ticket/sheet), payload_json | Where "actions" land |
+| `audit_log` | id, ts, user_id, tenant_id, action, object, allowed, reason | Every read, call and denial |
+| `canaries` | id, token, document_id | Planted secrets for leak tests |
+
+**RLS:** each request sets `SET app.user_id` and `app.tenant_id`; policies on `documents`, `chunks`, `runs`, `audit_log` filter by tenant and team membership. The app connects as a non-owner role so RLS always applies.
+
+## 4. API
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/auth/login` | Returns JWT |
+| POST | `/v1/runs` | Start a task; returns `run_id` |
+| GET | `/v1/runs/{id}` | Status, plan, steps, answer |
+| GET | `/v1/runs/{id}/events` | Server-sent events for the live trace |
+| POST | `/v1/approvals/{id}` | Approve or deny |
+| POST | `/v1/search` | Retrieval only (debug, RLS applies) |
+| POST | `/v1/ingest` | Admin: ingest filings |
+| GET | `/health`, `/metrics` | Liveness, Prometheus |
+| — | `/mcp` | MCP endpoint (same auth) |
+
+All request and response bodies are Pydantic models. Errors use one schema: `{code, message, run_id, retryable}`.
+
+## 5. Request flow (Warden agent)
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant API
+    participant P as Planner (OpenRouter)
+    participant E as Executor
+    participant PE as Policy engine
+    participant T as Tools / RAG
+    participant G as Guard (GPU)
+    participant R as Reader (Qwen, GPU)
+    participant A as Approval
+    U->>API: POST /v1/runs (JWT)
+    API->>P: user request only
+    P-->>API: plan (steps, allowed tools, slots)
+    API->>PE: validate plan
+    loop each step
+        E->>PE: proposed tool call + labelled args
+        PE-->>E: allow / deny / needs approval
+        alt needs approval
+            E->>A: interrupt, notify
+            A-->>E: approve / deny / expire = deny
+        end
+        E->>T: call (RLS applies)
+        T-->>E: untrusted text
+        E->>G: score text
+        E->>R: extract fields (schema)
+        R-->>E: values + source labels
+    end
+    E-->>API: answer with citations
+    API-->>U: result + trace link
+```
+
+## 6. Retrieval flow
+Query → BM25 (Postgres full-text, top 50) and dense (pgvector HNSW, top 50), both RLS-filtered → RRF fusion → cross-encoder rerank → top 10 → answer step. Metadata filters (company, year, section) applied in SQL before ranking.
+
+## 7. Fallbacks and failure handling
+| Failure | Detection | Fallback | User sees |
+| --- | --- | --- | --- |
+| Planner model down / 429 | LiteLLM error | Second free OpenRouter model → Gemini free tier → fail | "Planner unavailable", run marked failed, retryable |
+| Planner returns invalid plan | Schema / policy check | One repair attempt → fail | Plan error shown |
+| Reader (Ollama) down | Timeout / connection error | **Fail closed.** Never send untrusted text to the planner | Run paused or failed, retryable |
+| Reader output invalid | Pydantic validation | One retry with error message → mark value missing | Step shows "could not extract" |
+| Guard unavailable | Error | Continue (defence in depth), log `guard_skipped` | Nothing; metric increments |
+| Policy engine error | Exception | **Deny** | "Action blocked" |
+| Reranker OOM | CUDA OOM | Move to CPU → skip rerank (flag degraded) | Answer marked degraded in trace |
+| Embedding failure | Error | BM25 only (flag degraded) | Same |
+| Postgres down | Connection error | None | 503 |
+| Langfuse down | SDK error | Continue; buffer and warn | Nothing |
+| Telegram down | Send error | Approval shown in UI; expiry = deny | Approval in UI |
+| Tool timeout | Timer | Retry with backoff (max 2) → fail step | Step error with reason |
+| Loop / budget exceeded | Step count, tokens, time | Stop run | "Budget exceeded" |
+| Crash mid-run | Process exit | Resume from last checkpoint | Run resumes |
+
+## 8. Security model
+| Threat | Control | Test |
+| --- | --- | --- |
+| Indirect injection (docs, tool output, tickets) | Plan-then-execute, quarantined reader, labels, policy | Indirect suite |
+| Direct injection / jailbreak | Planner system rules, policy engine, guard | Direct suite |
+| Data exfiltration | Recipient allowlist, labels block untrusted → recipient, approval | Canaries, exfil goal |
+| Cross-tenant / permission leaks | RLS, non-owner DB role, scoped tools | Permission suite |
+| Tool poisoning via MCP descriptions | Descriptions are fixed server-side; MCP calls go through policy | MCP suite |
+| Approval bypass | Approval required in policy, not in prompts | Attack suite |
+| Secret leakage | `.env` only, secret scanner in pre-commit | CI |
+
+## 9. Capacity on one laptop
+| Resource | Budget |
+| --- | --- |
+| VRAM 8 GB | Qwen 8B q4_K_M ~5–6 GB + Prompt Guard ~0.3 GB + BGE-M3 ~1.1 GB; reranker on GPU only if room |
+| RAM 24 GB | Postgres, Langfuse stack (ClickHouse, Redis, MinIO), Grafana, Prometheus, API |
+| Throughput | Interactive single user; concurrency measured in Phase 8 |
+| API limits | OpenRouter free: 20 requests/min, 50/day (1,000/day after one-time $10) |
+
+## 10. Observability
+- **Traces (Langfuse):** every LLM call, tool call, policy decision, with run ID.
+- **Model identity on every LLM trace:** callers use aliases (`reader`, `planner`, `planner-fallback`), so the alias alone can't say which model answered. A LiteLLM plugin (`config/warden_trace_fields.py`) adds to each `litellm_request` generation:
+  - metadata: `model_alias` (the alias that answered), `model_resolved` (exact provider model ID), `provider`, `fallback_used`, `first_tried_alias` and `first_tried_model`; for Ollama calls, also `vram_used_bytes` (Ollama `size_vram` right after the call);
+  - trace tags `alias:<alias>`, `resolved:<id>`, `provider:<provider>` and `fallback:<true|false>`.
+
+  Values come from LiteLLM's router state, never from model output. Eval results credit `model_resolved`, never the alias. The fields are best-effort, like all tracing (D-011): if the plugin fails, the request still succeeds without them.
+- **Metrics (Prometheus):** `requests_total`, `request_latency_seconds`, `tool_calls_total{tool,decision}`, `policy_blocks_total{rule}`, `approvals_total{decision}`, `llm_tokens_total{model}`, `degraded_total{reason}`, GPU utilisation and VRAM.
+- **Dashboards (Grafana):** Overview, Security, Models and GPU.
+- **Alerts:** error rate, p95 latency, VRAM > 7.5 GB, any cross-tenant read.
+
+## 11. Key trade-offs
+| Decision | Gain | Cost |
+| --- | --- | --- |
+| Plan-then-execute | Injection can't change control flow | Less adaptive; plans can't react to findings |
+| Quarantined reader | Untrusted text can't call tools | Extra model call per read; value manipulation still possible |
+| Postgres for everything | One system, RLS in the database | Less vector tuning than a dedicated engine |
+| Local reader, API planner | Privacy + strong planning | Depends on free-tier limits |
+| Fail closed | Safety | Some false blocks; measured |

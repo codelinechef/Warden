@@ -1,0 +1,39 @@
+{
+  "uid": "warden-gpu",
+  "title": "GPU",
+  "tags": ["warden", "gpu"],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "VRAM used vs total",
+      "description": "From nvidia_gpu_exporter (nvidia-smi). Alert threshold in system-design.md: 7.5 GB.",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "bytes", "min": 0 },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "nvidia_smi_memory_used_bytes * on(uuid) group_left(name) nvidia_smi_gpu_info",
+          "legendFormat": "used ({{name}})"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "nvidia_smi_memory_total_bytes * on(uuid) group_left(name) nvidia_smi_gpu_info",
+          "legendFormat": "total ({{name}})"
+        }
+      ]
+    }
+  ]
+}

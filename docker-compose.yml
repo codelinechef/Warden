@@ -1,0 +1,354 @@
+# Warden local stack. Phase 0: Postgres (P0.2), LiteLLM gateway (P0.3), Langfuse v4 (P0.4),
+# monitoring: GPU exporter, Prometheus, Grafana (P0.5).
+# Start with: ./scripts/tasks.ps1 up   (needs .env; see .env.example)
+#
+# Least privilege: no env_file anywhere. Each service lists ONLY the variables it needs.
+# ${VAR} values are interpolated by Compose from .env on the host at `up` time.
+# Host ports (all 127.0.0.1 only): 5432 Warden Postgres, 4000 LiteLLM, 3001 Langfuse web,
+# 9090 Prometheus, 3002 Grafana. Check for stale port forwards with ./scripts/tasks.ps1 doctor.
+name: warden
+
+# Settings shared by langfuse-web and langfuse-worker. Based on Langfuse's official
+# docker-compose.yml at tag v4.97.0, trimmed to what we use (no AI gateway, no Azure/OCI/
+# batch export/in-app agent) and with every secret from .env (no placeholder defaults).
+x-langfuse-env: &langfuse-env
+  NEXTAUTH_URL: http://localhost:3001
+  DATABASE_URL: postgresql://langfuse:${LANGFUSE_POSTGRES_PASSWORD}@langfuse-postgres:5432/langfuse
+  SALT: ${LANGFUSE_SALT}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY}
+  TELEMETRY_ENABLED: "false" # no usage telemetry to Langfuse
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  # Raw ingestion events are written to MinIO (S3 API) before the worker processes them.
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  # Media (images/files attached to traces). Internal endpoint only: MinIO is NOT published,
+  # so browser uploads of media won't work. Warden doesn't trace media; see tutorial 04.
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD}
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${LANGFUSE_REDIS_PASSWORD}
+
+x-langfuse-depends-on: &langfuse-depends-on
+  langfuse-postgres:
+    condition: service_healthy
+  clickhouse:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+  minio:
+    condition: service_healthy
+
+services:
+  postgres:
+    # Pinned tag, never `latest`. Pulled 2026-12-11; digest from `docker image inspect`:
+    # pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    image: pgvector/pgvector:0.8.7-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:5432:5432" # host loopback only, not reachable from your LAN
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once, only when pgdata is empty (first start). See tutorial 02.
+      - ./config/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # $$ = evaluated inside the container from its env, not by Compose on the host.
+      # -h 127.0.0.1 forces TCP: during first-run init the entrypoint's temporary server
+      # listens on the Unix socket only, so this stays unhealthy until init scripts finish.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  litellm:
+    # Pinned tag, never latest / main-latest / main-stable. No `-non_root` variant exists for
+    # v1.113.2; this image already runs as uid 65532 (non-root). Pulled 2026-12-11; digest:
+    # ghcr.io/berriai/litellm@sha256:c4f105ce8091b5db83d35af2a6774002e446ee72b5969761be475cb9f096993a
+    # (checked: NOT the compromised Oct 2026 image sha256:1bbcb1443bc9...)
+    image: ghcr.io/berriai/litellm:v1.113.2
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      PLANNER_MODEL: ${PLANNER_MODEL}
+      PLANNER_FALLBACK_MODEL: ${PLANNER_FALLBACK_MODEL}
+      LITELLM_TELEMETRY_DISABLED: "true" # opt out of LiteLLM usage telemetry (not a secret)
+      # Tracing (langfuse_otel callback in config/litellm.yaml): only the project key pair.
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      # PRIVACY: fixed here on purpose, NOT from .env. If unset, LiteLLM v1.113.2 defaults to
+      # Langfuse's US cloud, which would ship prompts (later: document text) off this machine.
+      LANGFUSE_OTEL_HOST: http://langfuse-web:3000
+      # Environment label on traces. Both are needed: LANGFUSE_TRACING_ENVIRONMENT tags the
+      # litellm_request generation; child spans (raw_gen_ai_request) fall back to the OTel
+      # resource attribute deployment.environment, from OTEL_ENVIRONMENT_NAME (default "production").
+      LANGFUSE_TRACING_ENVIRONMENT: dev
+      OTEL_ENVIRONMENT_NAME: dev
+    # No depends_on langfuse-web: LiteLLM must keep serving if Langfuse is down
+    # (system-design.md section 7: "continue; buffer and warn").
+    ports:
+      - "127.0.0.1:4000:4000" # host loopback only
+    volumes:
+      - ./config/litellm.yaml:/app/config.yaml:ro
+      - ./config/warden_trace_fields.py:/app/warden_trace_fields.py:ro # trace fields plugin
+    # Ollama runs on the Windows host; Docker Desktop resolves host.docker.internal to it.
+    healthcheck:
+      # The image has no curl/wget, so use its Python. Liveness = process up, not providers up.
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # ---------------- Langfuse v4 (self-hosted tracing) ----------------
+  # architecture.md: Langfuse has its OWN Postgres/ClickHouse/Redis/MinIO; never shares ours.
+  # Only langfuse-web is published to the host. Everything else is reachable only on the
+  # Compose network (the official file publishes 5432 and 9090, which would clash with
+  # Warden's Postgres and later Prometheus).
+
+  langfuse-web:
+    # Pulled 2026-12-11; digest:
+    # docker.langfuse.com/langfuse/langfuse@sha256:ed03010e8828b168dea6d14bad61550053f6ed7f60cf5e8e6bed87346bb20e9e
+    image: docker.langfuse.com/langfuse/langfuse:4.97.0
+    restart: unless-stopped
+    depends_on: *langfuse-depends-on
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
+      AUTH_DISABLE_SIGNUP: "true" # only the init admin can log in; no self sign-up
+      NEXT_TELEMETRY_DISABLED: "1" # Next.js framework telemetry off too
+      # Headless init: created on first start if missing, so no clicking in the UI.
+      LANGFUSE_INIT_ORG_ID: warden
+      LANGFUSE_INIT_ORG_NAME: Warden
+      LANGFUSE_INIT_PROJECT_ID: warden-dev
+      LANGFUSE_INIT_PROJECT_NAME: warden-dev
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL}
+      LANGFUSE_INIT_USER_NAME: Warden Admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD}
+    ports:
+      - "127.0.0.1:3001:3000" # host loopback only
+    healthcheck:
+      # The server binds to the container's own IP ($HOSTNAME), not loopback, so probe that.
+      # $$ = expanded inside the container.
+      test: ["CMD-SHELL", "wget -qO /dev/null \"http://$${HOSTNAME}:3000/api/public/health\""]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s # first start runs Postgres + ClickHouse migrations
+
+  langfuse-worker:
+    # Pulled 2026-12-11; digest:
+    # docker.langfuse.com/langfuse/langfuse-worker@sha256:4082c3b1e6af8b90c26cadf6315bab8d175fec28eb02b2240f86627a1eab968c
+    image: docker.langfuse.com/langfuse/langfuse-worker:4.97.0
+    restart: unless-stopped
+    depends_on: *langfuse-depends-on
+    environment:
+      <<: *langfuse-env
+    healthcheck:
+      # Same as web: the worker listens on the container IP ($HOSTNAME), not loopback.
+      test: ["CMD-SHELL", "wget -qO /dev/null \"http://$${HOSTNAME}:3030/api/health\""]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  langfuse-postgres:
+    # Langfuse's own metadata DB (users, projects, API keys, prompts). Not Warden's Postgres.
+    # Pulled 2026-12-11; digest (same as postgres:17):
+    # postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    image: docker.io/postgres:17.12
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: ${LANGFUSE_POSTGRES_PASSWORD}
+      POSTGRES_DB: langfuse
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - langfuse_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U langfuse -d langfuse"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  clickhouse:
+    # Columnar store for traces, observations and scores (the big, append-heavy data).
+    # Pulled 2026-12-11; digest:
+    # clickhouse/clickhouse-server@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
+    image: docker.io/clickhouse/clickhouse-server:26.3.62.3
+    restart: unless-stopped
+    user: "101:101"
+    mem_limit: 3g # container cap; server cap (2.4 GiB) is in config/clickhouse/memory.xml
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD}
+    volumes:
+      - langfuse_clickhouse_data:/var/lib/clickhouse
+      - langfuse_clickhouse_logs:/var/log/clickhouse-server
+      - ./config/clickhouse/memory.xml:/etc/clickhouse-server/config.d/warden-memory.xml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    # Langfuse's queue (BullMQ) and cache. noeviction: queued jobs must never be dropped.
+    # Pulled 2026-12-11; digest (same as redis:7):
+    # redis@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
+    image: docker.io/redis:7.4.12
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${LANGFUSE_REDIS_PASSWORD}
+      REDISCLI_AUTH: ${LANGFUSE_REDIS_PASSWORD} # lets redis-cli in the healthcheck authenticate
+    # $$ = expanded by the container's shell, so the password isn't baked into the command.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory-policy noeviction"]
+    volumes:
+      - langfuse_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    # S3-compatible blob store: raw ingestion events (and media, unused by Warden).
+    # Chainguard publishes only a moving `latest` tag for free, so this is pinned BY DIGEST
+    # (stricter than a tag). Pulled 2026-12-11: MinIO RELEASE.2026-12-10T19-06-49Z.
+    image: cgr.dev/chainguard/minio@sha256:3eca1c5c75b305c0e37c68409620bfce0b3535927ff0fd948992b238e9edc7c1
+    restart: unless-stopped
+    entrypoint: sh
+    # Create the 'langfuse' bucket (a folder in /data) before starting the server.
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${LANGFUSE_MINIO_PASSWORD}
+    volumes:
+      - langfuse_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  # --- Monitoring (P0.5) --------------------------------------------------------------------
+  # Reads nvidia-smi and serves it as Prometheus metrics on :9835. Internal only: Prometheus
+  # scrapes it over the Compose network. GPU access through Docker Desktop's WSL2 GPU support
+  # (verified: nvidia-smi inside this image sees the RTX 5060 Laptop GPU).
+  gpu-exporter:
+    # digest sha256:f15ad30a2f0176bfe4a16f1218c9a4a1e42fbf962ed701b0ad7b1250148ef5f9
+    image: docker.io/utkuozdemir/nvidia_gpu_exporter:2.2.0
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      # The image has no shell or HTTP client, only the exporter binary and the nvidia-smi that
+      # the NVIDIA runtime injects. This proves GPU access; Prometheus's `up` metric proves the
+      # HTTP endpoint (checked by the integration tests).
+      test: ["CMD", "nvidia-smi", "-L"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  prometheus:
+    # digest sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    image: docker.io/prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      # No --web.enable-lifecycle / --web.enable-admin-api: nobody can reload, shut down or
+      # delete data over HTTP.
+    depends_on:
+      gpu-exporter:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:9090:9090" # host loopback only
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  grafana:
+    # digest sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    image: docker.io/grafana/grafana:13.4.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD} # applied on first start only
+      GF_SERVER_ROOT_URL: http://127.0.0.1:3002
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true" # no avatar lookups to gravatar.com
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3002:3000" # host loopback only
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana-dashboards:ro
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  pgdata:
+  langfuse_postgres_data:
+  langfuse_clickhouse_data:
+  langfuse_clickhouse_logs:
+  langfuse_minio_data:
+  langfuse_redis_data:
+  prometheus_data:
+  grafana_data:

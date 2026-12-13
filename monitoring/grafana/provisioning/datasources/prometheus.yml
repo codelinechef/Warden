@@ -1,0 +1,13 @@
+# Provisioned on Grafana start: the Prometheus data source, read-only in the UI.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy # Grafana's server queries Prometheus over the Compose network
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 15s # matches scrape_interval

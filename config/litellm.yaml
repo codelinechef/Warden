@@ -1,0 +1,62 @@
+# LiteLLM proxy config (LiteLLM v1.113.2). Settings checked against that version's source.
+# Clients call one OpenAI-compatible endpoint (http://127.0.0.1:4000) with an ALIAS as `model`:
+#   reader            -> Qwen on the host's Ollama (local GPU). Untrusted text goes ONLY here.
+#   planner           -> free OpenRouter model (sees the user's request only, D-001)
+#   planner-fallback  -> second free OpenRouter model, used only when `planner` fails
+# `os.environ/NAME` values are read from the container's environment at startup.
+
+model_list:
+  - model_name: reader
+    litellm_params:
+      model: ollama_chat/qwen3:8b # exact tag from `ollama list` (Q4_K_M)
+      api_base: http://host.docker.internal:11434
+      num_ctx: 8192 # fixed context length: keeps VRAM predictable (8 GB GPU)
+      reasoning_effort: "none" # LiteLLM maps this to Ollama `think: false` (thinking off)
+      timeout: 120 # seconds; covers a cold model load into VRAM
+
+  - model_name: planner
+    litellm_params:
+      model: os.environ/PLANNER_MODEL # OpenRouter ID WITHOUT the "openrouter/" prefix
+      custom_llm_provider: openrouter
+      api_key: os.environ/OPENROUTER_API_KEY
+      rpm: 8 # enforced by usage-based-routing-v2 below; see note on the shared 20/min
+      timeout: 60
+
+  - model_name: planner-fallback
+    litellm_params:
+      model: os.environ/PLANNER_FALLBACK_MODEL
+      custom_llm_provider: openrouter
+      api_key: os.environ/OPENROUTER_API_KEY
+      rpm: 8
+      timeout: 60
+
+router_settings:
+  # Enforces each deployment's `rpm` (the default simple-shuffle only uses rpm as a weight).
+  # OpenRouter's free limit (20/min) is per ACCOUNT, so 8 + 8 = 16/min stays under it.
+  routing_strategy: usage-based-routing-v2
+  # Few retries: failed OpenRouter calls still count against the 50/day free quota.
+  num_retries: 1
+  # SECURITY: the ONLY fallback is planner -> planner-fallback.
+  # The reader has NO fallback, on purpose. If Ollama is down, reader calls FAIL (fail closed,
+  # system-design.md section 7): untrusted document text must never be sent to a cloud model.
+  # Do not add `reader` here, and do not set default_fallbacks (it would apply to the reader).
+  fallbacks:
+    - planner: ["planner-fallback"]
+
+litellm_settings:
+  # Trace every call to self-hosted Langfuse over OpenTelemetry (OTLP/HTTP to
+  # http://langfuse-web:3000/api/public/otel; host and keys come from the environment).
+  # Export runs in a background BatchSpanProcessor: if Langfuse is down, requests still
+  # succeed and spans are retried, then dropped with a warning (system-design.md section 7).
+  # warden_trace_fields (config/warden_trace_fields.py, mounted next to this file) adds
+  # model_alias, model_resolved, provider, fallback_used, first_tried_* and, for Ollama calls,
+  # vram_used_bytes to every litellm_request generation, plus alias:/resolved:/provider:/
+  # fallback: trace tags. It must stay listed; loading it installs the hook.
+  callbacks: ["warden_trace_fields.handler", "langfuse_otel"]
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # TEST-ONLY switch: lets a caller holding the master key send mock_testing_fallbacks to
+  # simulate a provider failure (used by the integration tests). It can only fake failures,
+  # not reach new models. Turn it off before any shared or production deployment.
+  dangerously_allow_mock_testing_request_params: true

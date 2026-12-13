@@ -1,0 +1,10 @@
+# Loads dashboard JSON files from monitoring/grafana/dashboards (mounted read-only).
+apiVersion: 1
+
+providers:
+  - name: warden
+    folder: Warden
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana-dashboards

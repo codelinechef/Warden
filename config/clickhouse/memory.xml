@@ -1,0 +1,13 @@
+<!--
+  Warden: ClickHouse server memory caps (mounted into config.d/, merged with the default config).
+  The container limit in docker-compose.yml is 3 GiB (mem_limit: 3g). If ClickHouse grew past
+  it, the kernel would OOM-kill the whole server mid-query. Capping ClickHouse's OWN budget
+  below the container limit makes it reject a too-big query with an error instead.
+-->
+<clickhouse>
+    <!-- 2.4 GiB = 80% of the 3 GiB container limit (leaves room for non-tracked memory). -->
+    <max_server_memory_usage>2576980377</max_server_memory_usage>
+    <!-- Caches default to several GiB; shrink them so they fit inside the cap. -->
+    <mark_cache_size>268435456</mark_cache_size>
+    <uncompressed_cache_size>134217728</uncompressed_cache_size>
+</clickhouse>

@@ -1,0 +1,136 @@
+{
+  "suite": "phase0-smoke",
+  "run_id": "20261211T183149Z",
+  "started_at": "2026-12-11T18:31:49.256Z",
+  "finished_at": "2026-12-11T18:32:01.947Z",
+  "mode": "local-only",
+  "prompt_version": "phase0-smoke-v1",
+  "git": {
+    "commit": "uncommitted",
+    "dirty": true
+  },
+  "models": {
+    "reader": {
+      "alias": "reader",
+      "litellm_model": "ollama_chat/qwen3:8b",
+      "ollama_model": "qwen3:8b",
+      "quantization": "Q4_K_M",
+      "parameter_size": "8.2B",
+      "format": "gguf",
+      "native_context_length": 40960
+    }
+  },
+  "openrouter_requests": 0,
+  "calls": [
+    {
+      "alias": "reader",
+      "http_status": 200,
+      "routed_model": "ollama_chat/qwen3:8b",
+      "prompt_tokens": 23,
+      "completion_tokens": 2,
+      "client_latency_s": 0.938,
+      "langfuse_latency_s": 0.279,
+      "time_to_first_token_s": 0.279,
+      "attempted_retries": 0,
+      "attempted_fallbacks": 0,
+      "vram": {
+        "measured_at": "2026-12-11T18:31:52.735Z",
+        "source": "nvidia-smi (host) + ollama /api/ps",
+        "gpu_name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+        "vram_used_mib": 6218,
+        "vram_total_mib": 8151,
+        "ollama_model": "qwen3:8b",
+        "ollama_size_mib": 5908,
+        "ollama_size_vram_mib": 5908,
+        "ollama_context_length": 8192
+      },
+      "langfuse": {
+        "trace_id": "d9e283308a99f83df47c475ea15af7ac",
+        "generation_id": "48f5140ce4344753",
+        "vram_observation_id": "019d6bd51183d21a",
+        "environment": "dev"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "call": "stack",
+      "name": "doctor_all_ok",
+      "passed": true,
+      "detail": "11 services OK"
+    },
+    {
+      "call": "stack",
+      "name": "ollama_answers",
+      "passed": true,
+      "detail": "Ollama 0.40.21"
+    },
+    {
+      "call": "reader",
+      "name": "http_200",
+      "passed": true,
+      "detail": "HTTP 200"
+    },
+    {
+      "call": "reader",
+      "name": "routed_to_alias",
+      "passed": true,
+      "detail": "model group reader, deployment ollama_chat/qwen3:8b"
+    },
+    {
+      "call": "reader",
+      "name": "single_upstream_request",
+      "passed": true,
+      "detail": "retries=0, fallbacks=0"
+    },
+    {
+      "call": "reader",
+      "name": "answer_nonempty",
+      "passed": true,
+      "detail": "assistant content present"
+    },
+    {
+      "call": "reader",
+      "name": "langfuse_trace_found",
+      "passed": true,
+      "detail": "trace d9e283308a99f83df47c475ea15af7ac, generation 48f5140ce4344753"
+    },
+    {
+      "call": "reader",
+      "name": "langfuse_model",
+      "passed": true,
+      "detail": "llm.model_name=qwen3:8b"
+    },
+    {
+      "call": "reader",
+      "name": "langfuse_tokens",
+      "passed": true,
+      "detail": "input=23, output=2 (LiteLLM said 23/2)"
+    },
+    {
+      "call": "reader",
+      "name": "langfuse_latency",
+      "passed": true,
+      "detail": "latency=0.279s"
+    },
+    {
+      "call": "reader",
+      "name": "vram_measured",
+      "passed": true,
+      "detail": "6218/8151 MiB"
+    },
+    {
+      "call": "reader",
+      "name": "langfuse_vram_metadata",
+      "passed": true,
+      "detail": "read back measured_at=2026-12-11T18:31:52.735Z, ollama_context_length=8192, ollama_size_vram_mib=5908, source=nvidia-smi (host) + ollama /api/ps, vram_total_mib=8151, vram_used_mib=6218"
+    },
+    {
+      "call": "reader",
+      "name": "reader_fully_on_gpu",
+      "passed": true,
+      "detail": "ollama size_vram=5908 MiB of 5908 MiB"
+    }
+  ],
+  "passed": true
+}

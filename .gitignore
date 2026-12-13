@@ -1,0 +1,40 @@
+# --- Secrets (only .env.example is committed) ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- uv / virtualenv (uv.lock IS committed) ---
+.venv/
+
+# --- IDE / OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Docker volumes and local data (bind mounts) ---
+volumes/
+data/
+*.log
+
+# --- Node (web/, later) ---
+node_modules/
+.next/
+
+# --- Claude Code local settings ---
+.claude/settings.local.json
+
+# NOTE: evals/results/ is deliberately NOT ignored: results JSON is committed.

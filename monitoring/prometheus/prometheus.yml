@@ -1,0 +1,18 @@
+# Prometheus config for Warden (P0.5). Prometheus PULLS: every scrape_interval it GETs
+# /metrics from each target below over the Compose network.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus # Prometheus's own health and storage metrics
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: gpu # nvidia_gpu_exporter: VRAM, utilisation, temperature, power from nvidia-smi
+    static_configs:
+      - targets: ["gpu-exporter:9835"]
+
+  # Not scraped yet: LiteLLM. Its /metrics exists in the open-source build (v1.113.2) but
+  # requires the master key by default; giving Prometheus that key, or turning auth off,
+  # would weaken a defence. Revisit in Phase 9 together with the Warden API's /metrics.

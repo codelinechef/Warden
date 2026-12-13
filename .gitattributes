@@ -1,0 +1,19 @@
+# Line endings. The repository always stores LF, so Windows and Linux (CI) see identical bytes
+# and pre-commit's whitespace hooks don't flip-flop. Overrides core.autocrlf for these files.
+* text=auto eol=lf
+
+# PowerShell and batch files keep CRLF (Windows tools expect it).
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Never touch binary files.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.gguf binary
+*.parquet binary

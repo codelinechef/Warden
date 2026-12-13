@@ -1,0 +1,138 @@
+<#
+.SYNOPSIS
+    Warden task runner for Windows PowerShell (mirrors the Makefile).
+.EXAMPLE
+    ./scripts/tasks.ps1 lint
+.EXAMPLE
+    ./scripts/tasks.ps1 logs -f    # extra arguments are passed to `docker compose logs`
+#>
+param(
+    [Parameter(Position = 0)]
+    [string]$Command = "help",
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$Rest = @()
+)
+
+$ErrorActionPreference = "Stop"
+# Run from the repo root no matter where the script is called from.
+Set-Location (Split-Path -Parent $PSScriptRoot)
+
+$Tasks = [ordered]@{
+    sync               = "Install/refresh dependencies from uv.lock (uv sync)"
+    lint               = "Lint and check formatting (ruff check + ruff format --check)"
+    format             = "Auto-fix lint issues and format code (ruff)"
+    test               = "Run unit tests (pytest, excludes integration tests)"
+    "test-integration" = "Run integration + openrouter tests (needs 'up'; spends ~2 OpenRouter requests)"
+    up                 = "Check Ollama, start the stack, wait until healthy, then run doctor"
+    down               = "Stop the stack; data volumes are KEPT (docker compose down)"
+    ps                 = "Show stack containers and health (docker compose ps)"
+    logs               = "Show recent stack logs; extra args pass through, e.g. 'logs -f'"
+    stats              = "One-shot CPU/RAM use per container (docker stats --no-stream)"
+    doctor             = "Diagnose the stack: health, in-network vs Windows probes, stale port forwards"
+    precommit          = "Run every pre-commit hook on all files (ruff, gitleaks, whitespace, yaml/toml)"
+    "ci-local"         = "Run what CI runs: uv sync --locked, lint, unit tests, gitleaks over git history"
+    smoke              = "Phase 0 smoke test: reader + planner traced with VRAM (1 OpenRouter request; add --local-only for 0)"
+}
+
+# Same image, version and digest as .github/workflows/ci.yml (keep the two in step).
+$GitleaksImage = "ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f"
+
+function Invoke-Step {
+    param([string]$Exe, [string[]]$Arguments)
+    Write-Host "> $Exe $($Arguments -join ' ')" -ForegroundColor Cyan
+    & $Exe @Arguments
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+function Stop-WithError {
+    param([string]$Message)
+    Write-Host "ERROR: $Message" -ForegroundColor Red
+    exit 1
+}
+
+function Assert-EnvFile {
+    # Checks that required keys are present and non-empty. Never prints values.
+    if (-not (Test-Path ".env")) {
+        Stop-WithError ".env not found. Create it with: Copy-Item .env.example .env  (then fill in the values)"
+    }
+    $required = @(
+        "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB",
+        "LITELLM_MASTER_KEY", "OPENROUTER_API_KEY", "PLANNER_MODEL", "PLANNER_FALLBACK_MODEL",
+        "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_NEXTAUTH_SECRET", "LANGFUSE_SALT",
+        "LANGFUSE_ENCRYPTION_KEY", "LANGFUSE_POSTGRES_PASSWORD", "LANGFUSE_CLICKHOUSE_PASSWORD",
+        "LANGFUSE_REDIS_PASSWORD", "LANGFUSE_MINIO_PASSWORD", "LANGFUSE_INIT_USER_EMAIL",
+        "LANGFUSE_INIT_USER_PASSWORD", "GRAFANA_ADMIN_PASSWORD"
+    )
+    foreach ($key in $required) {
+        $line = Get-Content ".env" | Where-Object { $_ -match "^\s*$key\s*=" } | Select-Object -Last 1
+        $value = if ($line) { ($line -split "=", 2)[1].Trim().Trim('"').Trim("'") } else { "" }
+        if (-not $value) { Stop-WithError "$key is missing or empty in .env" }
+    }
+}
+
+function Assert-Ollama {
+    # Ollama runs on the Windows host (CLAUDE.md); Compose does not start it, and the reader
+    # fails closed without it. Containers reach it at host.docker.internal:11434.
+    try {
+        $version = (Invoke-RestMethod "http://127.0.0.1:11434/api/version" -TimeoutSec 5).version
+        Write-Host "Ollama $version is answering on http://127.0.0.1:11434" -ForegroundColor Green
+    }
+    catch {
+        Stop-WithError ("Ollama is not answering at http://127.0.0.1:11434/api/version. " +
+            "It runs on the host and is not started by Compose: open the Ollama app " +
+            "(or run 'ollama serve' in another terminal), then run up again.")
+    }
+}
+
+function Show-Help {
+    Write-Host "Usage: ./scripts/tasks.ps1 <command>`n"
+    Write-Host "Available commands:"
+    foreach ($name in $Tasks.Keys) {
+        Write-Host ("  {0,-17} {1}" -f $name, $Tasks[$name])
+    }
+}
+
+switch ($Command) {
+    "sync" { Invoke-Step "uv" @("sync") }
+    "lint" {
+        Invoke-Step "uv" @("run", "ruff", "check", ".")
+        Invoke-Step "uv" @("run", "ruff", "format", "--check", ".")
+    }
+    "format" {
+        Invoke-Step "uv" @("run", "ruff", "check", "--fix", ".")
+        Invoke-Step "uv" @("run", "ruff", "format", ".")
+    }
+    # Integration/openrouter tests are excluded by addopts in pyproject.toml; -m overrides it.
+    "test" { Invoke-Step "uv" @("run", "pytest") }
+    "test-integration" { Invoke-Step "uv" @("run", "pytest", "-m", "integration or openrouter") }
+    "up" {
+        Assert-EnvFile
+        Assert-Ollama
+        Invoke-Step "docker" @("compose", "up", "-d", "--wait")
+        # Healthy containers are not enough on Windows: doctor also checks each published port
+        # from Windows (stale port forwards). Fails the command unless everything is OK.
+        Invoke-Step "uv" @("run", "python", "scripts/doctor.py")
+    }
+    "down" { Invoke-Step "docker" @("compose", "down") }
+    "ps" { Invoke-Step "docker" @("compose", "ps") }
+    "logs" { Invoke-Step "docker" (@("compose", "logs", "--tail", "100") + $Rest) }
+    "stats" { Invoke-Step "docker" @("stats", "--no-stream") }
+    "doctor" { Invoke-Step "uv" @("run", "python", "scripts/doctor.py") }
+    "smoke" { Invoke-Step "uv" (@("run", "python", "scripts/smoke.py") + $Rest) }
+    "precommit" { Invoke-Step "uv" @("run", "pre-commit", "run", "--all-files") }
+    "ci-local" {
+        # The same steps as .github/workflows/ci.yml, in the same order.
+        Invoke-Step "uv" @("sync", "--locked")
+        Invoke-Step "uv" @("run", "ruff", "check", ".")
+        Invoke-Step "uv" @("run", "ruff", "format", "--check", ".")
+        Invoke-Step "uv" @("run", "pytest")
+        Invoke-Step "docker" @("run", "--rm", "-v", "${PWD}:/repo", $GitleaksImage,
+            "git", "/repo", "--redact", "--verbose", "--exit-code", "1")
+    }
+    "help" { Show-Help }
+    default {
+        Write-Host "Unknown command: '$Command'`n" -ForegroundColor Red
+        Show-Help
+        exit 1
+    }
+}

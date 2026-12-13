@@ -1,0 +1,76 @@
+# Warden CI (Phase 0 skeleton). Fast checks on GitHub-hosted runners only.
+# Deliberately NOT here yet (Phase 9, D-002): the Docker stack, integration tests, Ollama/GPU,
+# OpenRouter calls, the eval and red-team gates, and the self-hosted GPU runner.
+# This workflow references no secrets.
+#
+# Supply chain: every third-party action is pinned to a full commit SHA (version in the
+# comment). A tag like @v7 can be moved to new code by anyone who controls that repo, as in the
+# tj-actions/changed-files compromise (March 2025, CVE-2025-30066), where retagged versions
+# dumped CI secrets into build logs. Update pins deliberately, after reading the diff.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request: # runs the PR's code with a read-only token and no secrets (never _target)
+    branches: [main]
+
+# Least privilege for the GITHUB_TOKEN in every job: read the repo, nothing else.
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the older, still-running run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test:
+    name: lint and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # don't leave the token in .git/config
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.5" # same uv as local development
+
+      # --locked: fail if uv.lock is out of date with pyproject.toml, instead of re-resolving.
+      # CI then tests exactly the dependency versions that were reviewed and committed.
+      - name: Install dependencies (exactly as locked)
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      # Unit tests only: integration/openrouter tests are excluded by addopts in pyproject.toml.
+      - name: Unit tests
+        run: uv run pytest
+
+  secrets:
+    name: secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every commit, so a secret added then deleted is still found
+          persist-credentials: false
+
+      # The gitleaks binary in its official container, pinned by version and digest. Not
+      # gitleaks-action: it needs a paid license key for organisation-owned repos.
+      - name: Scan git history with gitleaks
+        run: >-
+          docker run --rm
+          -v "${{ github.workspace }}:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --verbose --exit-code 1
