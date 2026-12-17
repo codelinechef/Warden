@@ -24,6 +24,7 @@ $Tasks = [ordered]@{
     test               = "Run unit tests (pytest, excludes integration tests)"
     "test-integration" = "Run integration + openrouter tests (needs 'up'; spends ~2 OpenRouter requests)"
     up                 = "Check Ollama, start the stack, wait until healthy, then run doctor"
+    migrate            = "Apply database migrations up to the latest (alembic upgrade head; needs 'up')"
     down               = "Stop the stack; data volumes are KEPT (docker compose down)"
     ps                 = "Show stack containers and health (docker compose ps)"
     logs               = "Show recent stack logs; extra args pass through, e.g. 'logs -f'"
@@ -113,6 +114,8 @@ switch ($Command) {
         # from Windows (stale port forwards). Fails the command unless everything is OK.
         Invoke-Step "uv" @("run", "python", "scripts/doctor.py")
     }
+    # Alembic reads POSTGRES_* from the environment or .env (warden/db/settings.py).
+    "migrate" { Invoke-Step "uv" @("run", "alembic", "upgrade", "head") }
     "down" { Invoke-Step "docker" @("compose", "down") }
     "ps" { Invoke-Step "docker" @("compose", "ps") }
     "logs" { Invoke-Step "docker" (@("compose", "logs", "--tail", "100") + $Rest) }

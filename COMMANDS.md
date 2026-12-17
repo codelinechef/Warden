@@ -811,19 +811,87 @@ Langfuse fallback-only list, both filters pre-applied (no command): `http://loca
 
 ---
 
-## 19. Daily use
+## 19. Phase 1, Task P1.1: schema and migrations
 
-The ten commands you'll run most, in a typical session order.
+```powershell
+uv add "alembic>=1.20.1" "sqlalchemy>=2.1.10"
+```
+**[one-time]** Adds Alembic (migrations) and SQLAlchemy 2.1 (the connection layer under it; it uses the psycopg 3 driver we already have) to pyproject.toml and uv.lock. Success: `+ alembic==1.20.1`, `+ sqlalchemy==2.1.10`.
+
+```powershell
+uv sync --locked
+```
+**[reusable]** What CI runs first: installs exactly what uv.lock says and fails if pyproject.toml and uv.lock disagree. Success: `Checked 32 packages`, exit 0.
+
+```powershell
+uv run alembic upgrade head --sql
+```
+**[reusable, no database needed]** Prints the SQL every pending migration would run, without connecting. Use it to review a migration before applying it. Success: `CREATE TABLE tenants ...` through `COMMIT;`.
+
+```powershell
+.\scripts\tasks.ps1 up
+```
+**[reusable]** Starts the stack and runs doctor. Success: `All OK.` Don't pipe it through `2>&1` in Windows PowerShell 5.1: Docker's progress lines on stderr then become errors and the script stops.
+
+```powershell
+'\dt' | docker compose exec -T postgres sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
+```
+**[reusable]** Lists tables in Warden's database. The command goes in on stdin and `$POSTGRES_USER` is expanded inside the container, so no secret appears on your command line and PowerShell can't mangle the quotes. Before the first migration: `Did not find any relations.`
+
+```powershell
+.\scripts\tasks.ps1 migrate
+```
+**[reusable]** `alembic upgrade head`: applies every migration the database hasn't run yet; already applied ones are skipped. Needs `up`. Success: `Running upgrade  -> 0001, Core schema: tenants, documents, chunks.` on the first run, nothing on later runs. Linux/CI: `make migrate`.
+
+```powershell
+uv run alembic current
+```
+**[reusable]** Which revision the database is at (read from its `alembic_version` table). Success: `0001 (head)`.
+
+```powershell
+'\d chunks' | docker compose exec -T postgres sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
+```
+**[reusable]** Shows the chunks table: columns, the generated `tsv`, `embedding vector(1024)`, the unique and check constraints and the composite foreign key `chunks_document_tenant_fkey`. Swap in `\d documents` or `\d tenants`.
+
+```powershell
+uv run pytest -m integration tests/integration/test_migrations.py
+```
+**[reusable, free]** Creates a throwaway `warden_test_<random>` database, migrates it up, down and up, checks the constraints, then drops it (even if a test fails). Never touches the real database. Success: `6 passed`.
+
+```powershell
+"SELECT datname FROM pg_database WHERE datname LIKE 'warden_test_%';" | docker compose exec -T postgres sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'
+```
+**[reusable]** Confirms no throwaway test database was left behind. Success: `(0 rows)`.
+
+```powershell
+uv run alembic downgrade -1
+```
+**[reusable, careful: drops tables and their data; not run in this task, the integration test exercises downgrade on a throwaway database]** Undoes the latest migration (for 0001: drops chunks, documents, tenants). Only on a database whose data you can lose. `uv run alembic upgrade head` puts the tables back, empty.
+
+```powershell
+.\scripts\tasks.ps1 lint
+.\scripts\tasks.ps1 test
+uv run pytest -m integration
+.\scripts\tasks.ps1 precommit
+```
+**[reusable]** The finish line for any task. Success here: lint clean, `88 passed`, `20 passed`, every hook `Passed`.
+
+---
+
+## 20. Daily use
+
+The eleven commands you'll run most, in a typical session order.
 
 | # | Command | When |
 | --- | --- | --- |
 | 1 | `./scripts/tasks.ps1 up` | Start of a session: start the stack and wait until healthy |
-| 2 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
-| 3 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
-| 4 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
-| 5 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
-| 6 | `uv sync` | After pulling or changing dependencies |
-| 7 | `./scripts/tasks.ps1 lint` | Before calling a task done |
-| 8 | `./scripts/tasks.ps1 test` | Before calling a task done |
-| 9 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
-| 10 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |
+| 2 | `./scripts/tasks.ps1 migrate` | After `up`, and after pulling new migrations: brings the database schema to the latest revision (safe to rerun) |
+| 3 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
+| 4 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
+| 5 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
+| 6 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
+| 7 | `uv sync` | After pulling or changing dependencies |
+| 8 | `./scripts/tasks.ps1 lint` | Before calling a task done |
+| 9 | `./scripts/tasks.ps1 test` | Before calling a task done |
+| 10 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
+| 11 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |

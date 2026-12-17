@@ -37,7 +37,7 @@ How Warden works at runtime: components, data, APIs, flows, failure handling and
 | `teams` | id, tenant_id, name | |
 | `users` | id, tenant_id, email, password_hash, role | role: analyst, lead, admin |
 | `memberships` | user_id, team_id | |
-| `documents` | id, tenant_id, company, cik, year, form, source_url, sha256, ingested_at | One row per filing |
+| `documents` | id, tenant_id, company, cik, year, form, accession_no, source_url, sha256, ingested_at | One row per filing; unique per tenant by sha256 and by accession_no |
 | `document_access` | document_id, team_id | Which teams can read which documents |
 | `chunks` | id, document_id, tenant_id, section, ordinal, text, tsv (tsvector), embedding vector(1024), token_count | HNSW index on embedding, GIN on tsv |
 | `runs` | id, user_id, tenant_id, request, plan_json, status, started_at, ended_at, agent_variant | status: planned, running, waiting_approval, done, failed |

@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Enterprise research-and-action agent that can't be hijacked by what it reads."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20.1",
     "psycopg[binary]>=3.3.10",
+    "sqlalchemy>=2.1.10",
 ]
 
 [dependency-groups]
