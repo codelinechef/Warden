@@ -51,6 +51,7 @@ def test_primary_call_fields() -> None:
     assert wtf.trace_fields(PRIMARY, DEPLOYMENTS.get) == {
         "model_alias": "planner",
         "model_resolved": PLANNER_MODEL,
+        "call_failed": False,
         "provider": "openrouter",
         "fallback_used": False,
         "first_tried_alias": "planner",
@@ -63,6 +64,7 @@ def test_fallback_call_fields_name_the_model_that_answered_and_the_one_tried_fir
     assert wtf.trace_fields(FALLBACK, DEPLOYMENTS.get) == {
         "model_alias": "planner-fallback",
         "model_resolved": FALLBACK_MODEL,
+        "call_failed": False,
         "provider": "openrouter",
         "fallback_used": True,
         "first_tried_alias": "planner",
@@ -154,3 +156,28 @@ def test_install_is_a_no_op_without_litellm() -> None:
     # The unit-test venv has no LiteLLM; inside the container install() wraps the logger.
     assert wtf.install() is False
     assert wtf.handler is None
+
+
+def test_failed_call_has_no_resolved_model() -> None:
+    # Seen in v1.113.2: a reader call that fails closed is logged with kwargs["model"] == "reader".
+    failed = kwargs_for("reader", "reader", "reader", "ollama_chat")
+    fields = wtf.trace_fields(failed, DEPLOYMENTS.get, failed=True)
+    assert fields["model_resolved"] is None
+    assert fields["call_failed"] is True
+    assert "resolved:none" in wtf.trace_tags(fields)
+    # Even without the failure signal, an alias is never reported as the resolved model.
+    assert wtf.trace_fields(failed, DEPLOYMENTS.get)["model_resolved"] is None
+
+
+def test_record_on_span_marks_failures_and_skips_vram(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_vram(api_base: str | None, model: str | None) -> int:
+        raise AssertionError("no Ollama lookup for a failed call")
+
+    monkeypatch.setattr(wtf, "ollama_vram_bytes", no_vram)
+    span = FakeSpan()
+    failed = kwargs_for("reader", "reader", "reader", "ollama_chat")
+    wtf.record_on_span(span, {**failed, "exception": RuntimeError("down")}, response_obj=None)
+    attrs = span.attributes
+    assert attrs["langfuse.observation.metadata.call_failed"] is True
+    assert "langfuse.observation.metadata.model_resolved" not in attrs
+    assert "resolved:none" in json.loads(attrs["langfuse.trace.tags"])

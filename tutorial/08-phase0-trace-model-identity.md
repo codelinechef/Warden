@@ -78,6 +78,12 @@ Langfuse's OTLP endpoint maps span attributes by name:
 - `langfuse.trace.tags` (a JSON list) becomes the **trace tags**. We read what LiteLLM already set (your `tags`, the User-Agent tags) and append ours, without duplicates.
 - Any other attribute lands in metadata as `attributes.<name>`. That's why `attributes.llm.model_name` was already visible, buried among dozens of other keys.
 
+**Tags vs metadata.**
+- *Tags* are a flat list of short strings on the **trace**. Langfuse indexes them and lists every distinct value in the **Trace Tags** filter, so they're for *finding*: one click on `fallback:true` or `resolved:<id>`.
+- *Metadata* is a key/value map on each **observation**. It keeps typed values: `fallback_used` is a real boolean and `vram_used_bytes` a number. It's for *reading the details* of one call, and can be filtered by key in the **Metadata** filter.
+
+We write both: tags to find calls, metadata to read the exact values.
+
 ### Why the plugin is loaded this way
 
 `config/litellm.yaml` lists `callbacks: ["warden_trace_fields.handler", "langfuse_otel"]`. LiteLLM imports `warden_trace_fields.py` from the folder next to its config file (`/app/`, where `docker-compose.yml` mounts it read-only). Creating `handler` installs the hook. The handler itself logs nothing.
@@ -92,9 +98,14 @@ Langfuse's OTLP endpoint maps span attributes by name:
 3. **Wrote `config/warden_trace_fields.py`**, then mounted it in `docker-compose.yml` and listed it in `config/litellm.yaml`. Added `config` to pytest's `pythonpath`.
 4. **Debugged VRAM with the real trace.** `vram_used_bytes` was empty. A temporary debug attribute showed LiteLLM had rewritten `api_base` to `http://host.docker.internal:11434/api/chat` by logging time, so `/api/ps` was requested at the wrong URL. `api_base_of()` now keeps only scheme, host and port, and a unit test covers it.
 5. **Tests:**
-   - `tests/test_trace_fields.py`: 10 unit tests (primary, fallback, reader, tag merge, VRAM).
+   - `tests/test_trace_fields.py`: 12 unit tests (primary, fallback, reader, tag merge, VRAM, failed calls).
    - `tests/integration/test_trace_fields_live.py`: the reader test is free. The fallback test (`mock_testing_fallbacks`) and the real planner test (`disable_fallbacks`) spend 1 request each.
-6. **Hit a pytest gotcha.** The two test files were first both named `test_trace_fields.py`. Without `__init__.py` files, pytest can't import two modules with the same basename, so the whole unit run errored. We renamed the integration file to `..._live.py`.
+6. **Verified a day later and found a mislabel.**
+   - `scripts/check_trace_fields.py` (read-only) found two `litellm_request` generations tagged `resolved:reader`. They were the *failed* calls from `test_reader_has_no_fallback_and_fails_closed` (level `ERROR`).
+   - LiteLLM logs failures through the same span function, and on a failure `kwargs["model"]` is still the alias.
+   - The plugin now records `model_resolved = None`, `call_failed: true` and tag `resolved:none` when the call failed or the "resolved" value is just an alias. Two unit tests cover it.
+   - We didn't add a live test for it: since the restart, LiteLLM hasn't sent failed calls to Langfuse at all, so the failure trace itself is unreliable. That's another reason D-011 calls tracing best-effort.
+7. **Hit a pytest gotcha.** The two test files were first both named `test_trace_fields.py`. Without `__init__.py` files, pytest can't import two modules with the same basename, so the whole unit run errored. We renamed the integration file to `..._live.py`.
 
 ## 5. Why we did it this way
 
@@ -118,7 +129,7 @@ Langfuse's OTLP endpoint maps span attributes by name:
   - **Best-effort.** If the hook raises, `contextlib.suppress` keeps the request and LiteLLM's own attributes; only our fields are missing. Evals must check that the field exists, not assume it.
   - **VRAM is the model's, not the GPU's.** `vram_used_bytes` is Ollama's `size_vram` (the model's footprint), read from inside the container, which can't run `nvidia-smi`. The smoke test's GPU-wide `vram_after_call` span stays.
   - **A small blocking call.** The Ollama `/api/ps` lookup is a synchronous HTTP call inside LiteLLM's logging, capped at 1 s.
-  - **Only successful calls.** The hook runs on success logging. A call that fails everywhere has no `model_resolved`, because no model answered.
+  - **Failed calls.** When LiteLLM logs a failure, the hook marks it `call_failed: true` with no `model_resolved`, because no model answered. But failures aren't reliably exported to Langfuse at all, so don't count failures from traces; count them from HTTP status codes.
 - **When to choose differently:** once Warden's own client exists and *every* caller goes through it, the client could record the same fields from response headers, and the patch could go. If LiteLLM ever adds native "attempted models" logging, use it.
 
 ## 7. Impact
@@ -131,7 +142,7 @@ Langfuse's OTLP endpoint maps span attributes by name:
   - **Fallback test:** `fallback_used: true`, `model_alias: planner-fallback`, `model_resolved: meta/muse-ember-1.1:free`, `first_tried_alias: planner`, `first_tried_model: nvidia/nemotron-3-ultra-550b-a55b:free`.
   - **Reader:** `vram_used_bytes: 6194766806`.
   - **UI:** filter **Trace Tags → `fallback:true`** returns exactly that one call.
-- **Tests:** unit tests went from 69 to 79, integration from 13 to 14 free tests, plus 2 OpenRouter tests.
+- **Tests:** unit tests went from 69 to 81, integration from 13 to 14 free tests, plus 2 OpenRouter tests.
 - **OpenRouter requests used:** 3 (1 probe + 2 tests).
 - **Next:** eval runners can group results by `model_resolved` and exclude or flag `fallback:true` runs.
 
@@ -144,6 +155,8 @@ Created:
 - `tutorial/08-phase0-trace-model-identity.md`
 
 Changed:
+- `scripts/check_trace_fields.py`: read-only check of the latest reader, planner and fallback traces
+- `scripts/carousel_screenshots.py`: headless screenshots for sharing, saved to `docs/assets/carousel/` (git-ignored)
 - `config/litellm.yaml`: `callbacks: ["warden_trace_fields.handler", "langfuse_otel"]`
 - `docker-compose.yml`: mounts `./config/warden_trace_fields.py:/app/warden_trace_fields.py:ro`
 - `pyproject.toml`: `pythonpath = ["scripts", "config"]`
@@ -167,11 +180,36 @@ In Langfuse (`http://localhost:3001`, project `warden-dev`):
 1. **Tracing** (left sidebar) → **Filters** panel → expand **Trace Tags** → hover `fallback:true` → click **Only**. Equivalently, type `traceTags:"fallback:true"` in the search bar. Only fallback calls remain.
 2. Click a row → the side panel opens on `litellm_request` → **Metadata** tab: `model_alias`, `model_resolved`, `provider`, `fallback_used`, `first_tried_alias`, `first_tried_model`, `served_alias` (and `vram_used_bytes` for reader calls).
 3. The **Trace Tags** column shows `alias:…`, `resolved:…`, `provider:…`, `fallback:…`.
+4. Direct link, both filters pre-applied (name = `litellm_request`, tag `fallback:true`): `http://localhost:3001/project/warden-dev/traces?filter=name%3BstringOptions%3B%3Bany+of%3Blitellm_request%2CtraceTags%3BarrayOptions%3B%3Bany+of%3Bfallback%253Atrue`
+
+Check the newest trace of each kind without the UI (no model calls):
+
+```powershell
+uv run python scripts/check_trace_fields.py
+```
+Expect `1a reader: PASS`, `1b planner: PASS`, `1c fallback: PASS`, each with its fields.
+
+Check the reader's **effective** context, not just the config:
+
+```powershell
+ollama ps
+```
+After a reader call, expect `CONTEXT 8192` and `100% GPU`. Why not trust `config/litellm.yaml`? `num_ctx: 8192` is only a request option LiteLLM forwards. What Ollama actually allocates depends on the request reaching it with that option. If a caller bypasses LiteLLM, the option is renamed in an upgrade, or the model was loaded earlier with another context, Ollama runs with something else (its default is 4096). `ollama ps` shows what's loaded right now, and that's what decides VRAM use and how much document text fits.
+
+Screenshots for sharing (headless Chromium, dark, 1600×1000 at 2×, cropped so no sidebar, account name, top bar or path shows):
+
+```powershell
+uv run --with playwright==1.66.0 playwright install chromium
+uv run --with playwright==1.66.0 python scripts/carousel_screenshots.py --vram-jump
+```
+`--vram-jump` unloads Qwen, waits 90 s, makes one local reader call and waits 60 s, so the Grafana graph shows the jump. `--only fallback planner list grafana` redoes some shots.
 
 ## 10. Common mistakes and debugging
 
 - **The fields are missing on new traces.** Was LiteLLM restarted after the mount was added? `docker compose up -d --wait litellm` recreates it. Check the plugin loaded with `docker compose exec -T litellm python -c "import sys; sys.path.insert(0,'/app'); import warden_trace_fields as w; print(type(w.handler).__name__)"`, which should print `WardenTraceFields`.
 - **`vram_used_bytes` is missing on reader traces.** We hit this: LiteLLM rewrites `api_base` to `.../api/chat` before logging. It's also missing if Ollama took longer than 1 s to answer `/api/ps`, or if the model was already unloaded.
+- **A trace says `resolved:reader` (an alias).** That was a failed call logged before the `call_failed` fix. Recreate LiteLLM so it loads the current plugin. New failures show `resolved:none`.
+- **`carousel_screenshots.py` times out on a locator.** Langfuse or Grafana changed its page structure. Run it with `--only <shot>` and adjust that one selector: the Grafana graph is `data-testid Panel header Graph` in Grafana 13.
 - **`mock_response` doesn't make a fallback free.** We expected it to and it didn't: the fallback attempt reached OpenRouter. Budget 1 request per fallback test.
 - **Pytest "import file mismatch" or a collection error.** Two test files have the same basename in different folders. Rename one.
 - **After a LiteLLM upgrade, `test_trace_fields_live.py` fails.** The wrapped function probably moved. Re-read `integrations/opentelemetry.py` in the new image and update `install()`.

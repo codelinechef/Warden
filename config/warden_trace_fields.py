@@ -43,13 +43,18 @@ def _get(mapping: object, key: str) -> Any:
 
 
 def trace_fields(
-    kwargs: Mapping[str, Any], first_model_of: Callable[[str], str | None]
+    kwargs: Mapping[str, Any],
+    first_model_of: Callable[[str], str | None],
+    failed: bool = False,
 ) -> dict[str, Any]:
-    """Fields for one successful call. `first_model_of(alias)` gives an alias's deployment model.
+    """Fields for one logged call. `first_model_of(alias)` gives an alias's deployment model.
 
     - requested alias: the `model` in the client's request body (what the caller asked for)
     - served alias: the router's `model_group` for the attempt that answered
     - a fallback happened exactly when the two differ
+    - a failed call has no resolved model: LiteLLM logs failures through the same function,
+      and then kwargs["model"] is still the alias (seen in v1.113.2), so it must not be
+      reported as the model that answered
     """
     litellm_params = _get(kwargs, "litellm_params") or {}
     metadata = _get(litellm_params, "metadata") or {}
@@ -62,9 +67,12 @@ def trace_fields(
     )
     provider = PROVIDER_NAMES.get(str(raw_provider), raw_provider)
     fallback_used = bool(requested and served and requested != served)
+    if failed or resolved in (requested, served):
+        resolved = None
     return {
         "model_alias": served or requested,
         "model_resolved": resolved,
+        "call_failed": failed,
         "provider": provider,
         "fallback_used": fallback_used,
         "first_tried_alias": requested,
@@ -90,7 +98,7 @@ def api_base_of(kwargs: Mapping[str, Any]) -> str | None:
 def trace_tags(fields: Mapping[str, Any]) -> list[str]:
     return [
         f"alias:{fields['model_alias']}",
-        f"resolved:{fields['model_resolved']}",
+        f"resolved:{fields['model_resolved'] or 'none'}",
         f"provider:{fields['provider']}",
         f"fallback:{str(fields['fallback_used']).lower()}",
     ]
@@ -147,10 +155,14 @@ def _first_model_of(alias: str) -> str | None:
     return None
 
 
-def record_on_span(span: Any, kwargs: Mapping[str, Any]) -> None:
-    fields = trace_fields(kwargs, _first_model_of)
+def call_failed(kwargs: Mapping[str, Any], response_obj: object) -> bool:
+    return response_obj is None or _get(kwargs, "exception") is not None
+
+
+def record_on_span(span: Any, kwargs: Mapping[str, Any], response_obj: object = True) -> None:
+    fields = trace_fields(kwargs, _first_model_of, call_failed(kwargs, response_obj))
     vram = None
-    if fields["provider"] == "ollama":
+    if fields["provider"] == "ollama" and fields["model_resolved"]:
         vram = ollama_vram_bytes(api_base_of(kwargs), fields["model_resolved"])
     existing = (getattr(span, "attributes", None) or {}).get(TAGS_ATTRIBUTE)
     for key, value in span_attributes(fields, existing, vram).items():
@@ -170,7 +182,7 @@ def install() -> bool:
     def wrapped(span: Any, kwargs: Mapping[str, Any], response_obj: object) -> None:
         original(span, kwargs, response_obj)
         with contextlib.suppress(Exception):  # best-effort (D-011): keep LiteLLM's attributes
-            record_on_span(span, kwargs)
+            record_on_span(span, kwargs, response_obj)
 
     wrapped._warden_wrapped = True  # type: ignore[attr-defined]
     LangfuseOtelLogger.set_langfuse_otel_attributes = staticmethod(wrapped)
