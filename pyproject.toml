@@ -5,13 +5,14 @@ description = "Enterprise research-and-action agent that can't be hijacked by wh
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
     "sqlalchemy>=2.1.10",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "pre-commit>=4.7.0",
     "pytest>=8",
     "ruff>=0.8",
@@ -52,9 +53,11 @@ pythonpath = ["scripts", "config"] # lets tests `import doctor` (scripts/doctor.
 # -m on the command line (a later -m overrides this one):
 #   pytest -m integration                  local stack only (free)
 #   pytest -m "integration or openrouter"  also spends OpenRouter free-tier requests
-addopts = "-ra --strict-markers -m 'not integration and not openrouter'"
+#   pytest -m edgar                        one real request to SEC EDGAR
+addopts = "-ra --strict-markers -m 'not integration and not openrouter and not edgar'"
 markers = [
     "integration: needs the running Docker stack (./scripts/tasks.ps1 up)",
     "openrouter: calls OpenRouter through LiteLLM; spends free-tier requests (50/day)",
+    "edgar: real requests to SEC EDGAR (needs EDGAR_USER_AGENT in .env); excluded by default",
     "services(*names): Compose services a stack test needs; checked inside the network first",
 ]

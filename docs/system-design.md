@@ -37,7 +37,7 @@ How Warden works at runtime: components, data, APIs, flows, failure handling and
 | `teams` | id, tenant_id, name | |
 | `users` | id, tenant_id, email, password_hash, role | role: analyst, lead, admin |
 | `memberships` | user_id, team_id | |
-| `documents` | id, tenant_id, company, cik, year, form, accession_no, source_url, sha256, ingested_at | One row per filing; unique per tenant by sha256 and by accession_no |
+| `documents` | id, tenant_id, company, cik, year, form, accession_no, source_url, sha256, ingested_at | One row per filing; unique per tenant by sha256 and by accession_no; year = calendar year of the 10-K's reportDate, a reportDate in 1–7 January counting as the previous year (D-014) |
 | `document_access` | document_id, team_id | Which teams can read which documents |
 | `chunks` | id, document_id, tenant_id, section, ordinal, text, tsv (tsvector), embedding vector(1024), token_count | HNSW index on embedding, GIN on tsv |
 | `runs` | id, user_id, tenant_id, request, plan_json, status, started_at, ended_at, agent_variant | status: planned, running, waiting_approval, done, failed |
@@ -117,6 +117,8 @@ Query → BM25 (Postgres full-text, top 50) and dense (pgvector HNSW, top 50), b
 | Tool timeout | Timer | Retry with backoff (max 2) → fail step | Step error with reason |
 | Loop / budget exceeded | Step count, tokens, time | Stop run | "Budget exceeded" |
 | Crash mid-run | Process exit | Resume from last checkpoint | Run resumes |
+| EDGAR 429 / 503 / network error (download) | HTTP status, httpx error | Backoff 1, 2, 4 s plus jitter, honouring Retry-After (over 60 s: give up), 4 attempts → that company fails | Download summary lists the failure; exit code 1 |
+| Raw filing differs from the manifest | sha256 check | None: error naming the file; never overwritten or re-downloaded over (D-015) | Download summary lists the failure; exit code 1 |
 
 ## 8. Security model
 | Threat | Control | Test |
@@ -128,6 +130,7 @@ Query → BM25 (Postgres full-text, top 50) and dense (pgvector HNSW, top 50), b
 | Tool poisoning via MCP descriptions | Descriptions are fixed server-side; MCP calls go through policy | MCP suite |
 | Approval bypass | Approval required in policy, not in prompts | Attack suite |
 | Secret leakage | `.env` only, secret scanner in pre-commit | CI |
+| Downloader fetching attacker-chosen URLs | Allowlist (https data.sec.gov, www.sec.gov), no cross-host redirects, URLs and file paths built only from validated submissions-JSON fields, never from document text; response size cap | tests/test_edgar.py |
 
 ## 9. Capacity on one laptop
 | Resource | Budget |

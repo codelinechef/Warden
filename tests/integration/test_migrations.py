@@ -205,3 +205,42 @@ def test_embedding_takes_1024_numbers_and_rejects_3(db: psycopg.Connection) -> N
     other = new_document(db, tenant, SHA_B, "0000320193-25-000002")
     with pytest.raises(errors.DataException, match="expected 1024 dimensions, not 3"):
         new_chunk(db, other, tenant, embedding="[1,2,3]")
+
+
+def insert_document_with(
+    conn: psycopg.Connection, tenant_id: uuid.UUID, cik: str = "0000320193", form: str = "10-K"
+) -> None:
+    conn.execute(
+        "INSERT INTO documents (tenant_id, company, cik, year, form, accession_no, source_url,"
+        " sha256) VALUES (%s, 'Example Corp', %s, 2025, %s, '0000320193-25-000009',"
+        " 'https://www.sec.gov/example', %s)",
+        (tenant_id, cik, form, SHA_A),
+    )
+
+
+def test_same_filing_twice_for_a_tenant_is_rejected(db: psycopg.Connection) -> None:
+    tenant = new_tenant(db, "Firm A")
+    new_document(db, tenant, SHA_A, "0000320193-25-000001")
+    # Different bytes (sha256), same SEC accession number: still the same filing.
+    with pytest.raises(errors.UniqueViolation, match="documents_tenant_accession_key"):
+        new_document(db, tenant, SHA_B, "0000320193-25-000001")
+
+
+def test_two_chunks_with_the_same_ordinal_are_rejected(db: psycopg.Connection) -> None:
+    tenant = new_tenant(db, "Firm A")
+    document = new_document(db, tenant, SHA_A, "0000320193-25-000001")
+    new_chunk(db, document, tenant)  # ordinal 0
+    with pytest.raises(errors.UniqueViolation, match="chunks_document_ordinal_key"):
+        new_chunk(db, document, tenant, text="A second chunk claiming position 0.")
+
+
+def test_nine_digit_cik_is_rejected(db: psycopg.Connection) -> None:
+    tenant = new_tenant(db, "Firm A")
+    with pytest.raises(errors.CheckViolation, match="documents_cik_10_digits"):
+        insert_document_with(db, tenant, cik="320193000")
+
+
+def test_amended_10k_form_is_rejected(db: psycopg.Connection) -> None:
+    tenant = new_tenant(db, "Firm A")
+    with pytest.raises(errors.CheckViolation, match="documents_form_10k"):
+        insert_document_with(db, tenant, form="10-K/A")

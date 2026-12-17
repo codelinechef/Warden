@@ -1,8 +1,8 @@
 # Warden task runner for Linux/CI. Mirrors scripts/tasks.ps1 (use that on Windows).
-.PHONY: help sync lint format test test-integration up migrate down ps logs stats doctor smoke precommit ci-local check-env check-ollama
+.PHONY: help sync lint format test test-integration up migrate download down ps logs stats doctor smoke precommit ci-local check-env check-ollama
 
 help:
-	@echo "Available commands: sync lint format test test-integration up migrate down ps logs stats doctor smoke precommit ci-local"
+	@echo "Available commands: sync lint format test test-integration up migrate download down ps logs stats doctor smoke precommit ci-local"
 
 sync:
 	uv sync
@@ -51,6 +51,10 @@ up: check-env check-ollama
 # Apply database migrations up to the latest. Needs the stack up; reads POSTGRES_* from env/.env.
 migrate:
 	uv run alembic upgrade head
+
+# Download/verify the 10-K corpus from SEC EDGAR. Needs EDGAR_USER_AGENT; ARGS=--refresh.
+download:
+	uv run python -m warden.ingest.edgar download $(ARGS)
 
 # Volumes are kept on purpose (no -v).
 down:

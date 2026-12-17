@@ -25,6 +25,7 @@ $Tasks = [ordered]@{
     "test-integration" = "Run integration + openrouter tests (needs 'up'; spends ~2 OpenRouter requests)"
     up                 = "Check Ollama, start the stack, wait until healthy, then run doctor"
     migrate            = "Apply database migrations up to the latest (alembic upgrade head; needs 'up')"
+    download           = "Download/verify the 10-K corpus from SEC EDGAR (needs EDGAR_USER_AGENT; add --refresh)"
     down               = "Stop the stack; data volumes are KEPT (docker compose down)"
     ps                 = "Show stack containers and health (docker compose ps)"
     logs               = "Show recent stack logs; extra args pass through, e.g. 'logs -f'"
@@ -116,6 +117,8 @@ switch ($Command) {
     }
     # Alembic reads POSTGRES_* from the environment or .env (warden/db/settings.py).
     "migrate" { Invoke-Step "uv" @("run", "alembic", "upgrade", "head") }
+    # Reruns verify files against evals/datasets/corpus/edgar_manifest.json and download nothing.
+    "download" { Invoke-Step "uv" (@("run", "python", "-m", "warden.ingest.edgar", "download") + $Rest) }
     "down" { Invoke-Step "docker" @("compose", "down") }
     "ps" { Invoke-Step "docker" @("compose", "ps") }
     "logs" { Invoke-Step "docker" (@("compose", "logs", "--tail", "100") + $Rest) }
