@@ -142,6 +142,7 @@ Query → BM25 (Postgres full-text, top 50) and dense (pgvector HNSW, top 50), b
 - **Model identity on every LLM trace:** callers use aliases (`reader`, `planner`, `planner-fallback`), so the alias alone can't say which model answered. A LiteLLM plugin (`config/warden_trace_fields.py`) adds to each `litellm_request` generation:
   - metadata: `model_alias` (the alias that answered), `model_resolved` (exact provider model ID), `provider`, `fallback_used`, `first_tried_alias` and `first_tried_model`; for Ollama calls, also `vram_used_bytes` (Ollama `size_vram` right after the call);
   - trace tags `alias:<alias>`, `resolved:<id>`, `provider:<provider>` and `fallback:<true|false>`.
+  - a failed call that LiteLLM logs gets `call_failed: true`, no `model_resolved` and tag `resolved:none`, so a failure is never mistaken for an answer. Failures aren't reliably exported to Langfuse, so count failures from HTTP status codes, not traces.
 
   Values come from LiteLLM's router state, never from model output. Eval results credit `model_resolved`, never the alias. The fields are best-effort, like all tracing (D-011): if the plugin fails, the request still succeeds without them.
 - **Metrics (Prometheus):** `requests_total`, `request_latency_seconds`, `tool_calls_total{tool,decision}`, `policy_blocks_total{rule}`, `approvals_total{decision}`, `llm_tokens_total{model}`, `degraded_total{reason}`, GPU utilisation and VRAM.

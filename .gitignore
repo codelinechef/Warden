@@ -38,3 +38,6 @@ node_modules/
 .claude/settings.local.json
 
 # NOTE: evals/results/ is deliberately NOT ignored: results JSON is committed.
+
+# LinkedIn carousel screenshots (scripts/carousel_screenshots.py): local only, never committed
+docs/assets/carousel/

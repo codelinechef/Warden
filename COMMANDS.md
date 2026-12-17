@@ -775,7 +775,43 @@ Langfuse UI, no command: **Tracing → Filters → Trace Tags → `fallback:true
 
 ---
 
-## 18. Daily use
+## 18. Verify trace fields, reader context and carousel screenshots
+
+```powershell
+uv run python scripts/check_trace_fields.py
+```
+**[reusable, free, read-only]** Finds the newest reader, normal planner and fallback `litellm_request` in Langfuse (project keys from .env, never printed) and prints model_alias, model_resolved, provider, fallback_used, call_failed, first_tried_alias, first_tried_model and vram_used_bytes. Success: `1a reader: PASS`, `1b planner: PASS`, `1c fallback: PASS`, exit 0. `NOT FOUND` means run `uv run pytest -m openrouter tests/integration/test_trace_fields_live.py` (2 requests).
+
+```powershell
+Select-String -Path config/litellm.yaml -Pattern "model_name: reader" -Context 0,5
+```
+**[reusable, as a check]** Shows what the config asks for: `model: ollama_chat/qwen3:8b` and `num_ctx: 8192`.
+
+```powershell
+ollama ps
+```
+**[reusable]** After a reader call: the context Ollama ACTUALLY loaded. Success: `qwen3:8b ... 100% GPU  8192`. `4096` means num_ctx isn't reaching Ollama: fix `num_ctx: 8192` in config/litellm.yaml, then `docker compose up -d --wait litellm`, call the reader again and recheck.
+
+```powershell
+(Invoke-RestMethod http://127.0.0.1:11434/api/ps).models | Select-Object name, context_length, size_vram
+```
+**[reusable]** The same as numbers: `context_length 8192`, `size_vram 6194766806` (the bytes the trace records as vram_used_bytes).
+
+```powershell
+uv run --with playwright==1.66.0 playwright install chromium
+```
+**[one-time]** Downloads Playwright's headless Chromium. `--with` uses a throwaway environment, so pyproject.toml and uv.lock don't change.
+
+```powershell
+uv run --with playwright==1.66.0 python scripts/carousel_screenshots.py --vram-jump
+```
+**[reusable, free]** Logs in to local Langfuse and Grafana with the .env credentials (never printed) and writes 4 cropped PNGs (dark, 1600x1000 at 2x) to `docs/assets/carousel/` (git-ignored): langfuse-fallback, langfuse-planner, langfuse-filtered-list, grafana-vram. `--vram-jump` unloads Qwen, waits 90 s, makes 1 local reader call and waits 60 s, so the graph shows the jump (about 2.5 minutes in all). Add `--only list grafana` (any of fallback, planner, list, grafana) to redo some shots.
+
+Langfuse fallback-only list, both filters pre-applied (no command): `http://localhost:3001/project/warden-dev/traces?filter=name%3BstringOptions%3B%3Bany+of%3Blitellm_request%2CtraceTags%3BarrayOptions%3B%3Bany+of%3Bfallback%253Atrue`
+
+---
+
+## 19. Daily use
 
 The ten commands you'll run most, in a typical session order.
 
