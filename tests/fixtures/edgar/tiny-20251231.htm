@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='ASCII'?>
+<!-- Synthetic test fixture for Warden P1.3 (tests/test_parse.py). Not a real SEC filing. -->
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL">
+<head>
+<title>tiny-20251231</title>
+<link rel="stylesheet" href="https://example.invalid/remote-style.css"/>
+</head>
+<body>
+<div style="display:none"><ix:header><ix:hidden><ix:nonNumeric name="dei:DocumentType">HIDDEN_WRAPPED_FACT</ix:nonNumeric></ix:hidden></ix:header></div>
+<ix:header><ix:hidden><ix:nonNumeric name="dei:AmendmentFlag">BARE_HEADER_FACT</ix:nonNumeric></ix:hidden></ix:header>
+<div><span>COVER_PAGE_MARKER Example Corp, annual report for the fiscal year ended December 31, 2025</span></div>
+<table>
+<tr><td><div>Item 1.</div></td><td><div>Business</div></td><td><div>3</div></td></tr>
+<tr><td><div>Item 1A.</div></td><td><div>Risk Factors</div></td><td><div>4</div></td></tr>
+<tr><td><div>Item 7.</div></td><td><div>Management&#8217;s Discussion and Analysis</div></td><td><div>5</div></td></tr>
+</table>
+<div><span style="font-weight:700">PART I</span></div>
+<div><span style="font-weight:700">Item 1.</span><span style="font-weight:700">&#160;&#160;&#160;Business</span></div>
+<div><span>Example Corp makes examples. See Item 7 for a discussion of results.</span></div>
+<div style="display:none">HIDDEN_STYLE_MARKER</div>
+<div><span style="font-weight:700">Item 1A. Risk Factors</span></div>
+<div><span>Risk text one.</span></div>
+<div><span>Risk text two.</span></div>
+<table>
+<tr><td><span style="font-weight:700">Item 7.</span></td><td><span style="font-weight:700">Management&#8217;s Discussion and Analysis</span></td></tr>
+</table>
+<div><span>Revenue grew in 2025.</span></div>
+<table>
+<tr><td>Metric</td><td>2025</td><td>2024</td></tr>
+<tr><td>Revenue</td><td>200</td><td>100</td></tr>
+<tr><td>Cost</td><td>60</td><td>50</td></tr>
+</table>
+<div><span style="font-weight:700">Item 7A. Quantitative and Qualitative Disclosures About Market Risk</span></div>
+<div><span>Market risk text.</span></div>
+<div><span style="font-weight:700">Item 8. Financial Statements and Supplementary Data</span></div>
+<div><span>Statements text.</span></div>
+<img src="https://example.invalid/remote-pixel.png" alt="logo"/>
+</body>
+</html>

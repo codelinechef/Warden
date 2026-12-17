@@ -5,6 +5,7 @@ description = "Enterprise research-and-action agent that can't be hijacked by wh
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "docling-slim[format-web]==2.159.1",
     "httpx>=0.29.0",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
