@@ -1,28 +1,48 @@
 # Warden: Progress
 
-Current phase: 1. Ingestion (week 2)
+Current phase: 1. Ingestion
 Started: 2026-12-12 (target finish: 2027-03-21)
-Last updated: 2026-12-12
+Last updated: 2026-12-17
 
-| Stage | Phase | Weeks | Status | Key result |
+| Stage | Phase | Weekend(s) | Status | Key result |
 | --- | --- | --- | --- | --- |
-| A. Foundation | 0. Setup | 12–13 Dec | Done | Full smoke 23/23 PASS: reader 0.157 s, planner 1.156 s, VRAM 6218/8151 MiB, Qwen 100% on GPU |
-| A. Foundation | 1. Ingestion | 2 | Not started | |
-| A. Foundation | 2. Retrieval (Gate 1) | 3-4 | Not started | |
-| B. Core system | 3. Answers and multi-tenant auth | 5-6 | Not started | |
-| B. Core system | 4. Baseline agent and suites (Gate 2) | 7-8 | Not started | |
-| C. Defence | 5. Security layers | 9-10 | Not started | |
-| C. Defence | 6. Reliability harness | 11 | Not started | |
-| C. Defence | 7. MCP tool server | 12 | Not started | |
-| D. Prove and ship | 8. GPU study | 13 | Not started | |
-| D. Prove and ship | 9. Full eval, CI/CD, monitoring (Gate 3) | 14 | Not started | |
-| D. Prove and ship | 10. Showcase | 15 | Not started | |
+| A. Foundation | 0. Setup | 12–13 Dec 2026 | Done | Full smoke 23/23 PASS: reader 0.157 s, planner 1.156 s, VRAM 6218/8151 MiB, Qwen 100% on GPU |
+| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | P1.1 schema and migrations merged (PR #1) |
+| A. Foundation | 2. Retrieval (Gate 1) | 26 Dec – 4 Jan 2027 | Not started | |
+| B. Core system | 3. Answers and multi-tenant auth | 9–18 Jan | Not started | |
+| B. Core system | 4. Baseline agent and suites (Gate 2) | 23 Jan – 1 Feb | Not started | |
+| C. Defence | 5. Security layers | 6–15 Feb | Not started | |
+| C. Defence | 6. Reliability harness | 20–21 Feb | Not started | |
+| C. Defence | 7. MCP tool server | 27–28 Feb | Not started | |
+| D. Prove and ship | 8. GPU study | 6–7 Mar | Not started | |
+| D. Prove and ship | 9. Full eval, CI/CD, monitoring (Gate 3) | 13–14 Mar | Not started | |
+| D. Prove and ship | 10. Showcase | 20–21 Mar 2027 | Not started | |
 
-## Current phase checklist (Phase 0: done 2026-12-12)
-- [x] Repo created, folder structure from the plan
-- [x] Docker Compose: Postgres + pgvector, Langfuse, LiteLLM, Prometheus, Grafana
-- [x] LiteLLM routes to Ollama (Qwen 8B) and OpenRouter, with a fallback model
-- [x] CI skeleton and pre-commit checks (CI not yet run on GitHub: first push pending)
+Dates are the Build Plan's; if a weekend slips, every later date moves back one week.
+
+## Current phase checklist (Phase 1: Ingestion)
+Done when: 50 filings ingested and a chunk-statistics report is in the repo (Build Plan, Phase 1).
+
+- [x] P1.1 Core schema and Alembic migrations: tenants, documents, chunks (tutorial 09)
+- [ ] P1.2 EDGAR downloader: 10 companies x 5 fiscal years, committed manifest (tutorial 10)
+- [ ] P1.3 Parse filings with Docling (tutorial 11)
+- [ ] P1.4 Structure-aware chunking by section, with metadata (tutorial 12)
+- [ ] P1.5 Store documents and chunks in Postgres (tutorial 13)
+- [ ] P1.6 Chunk-statistics report (tutorial 14)
+- [ ] P1.7 Phase close: done-when check, PROGRESS and DECISIONS updates
+
+## Completed phases
+
+### Phase 0: Setup (done 2026-12-12)
+- [x] P0.1 Repo skeleton and Python tooling (tutorial 01)
+- [x] P0.2 Postgres 16 + pgvector in Docker Compose (tutorial 02)
+- [x] P0.3 LiteLLM gateway: routing, fallbacks, fail-closed reader (tutorial 03)
+- [x] P0.4 Self-hosted Langfuse v4 and LiteLLM tracing (tutorial 04)
+- [x] P0.5 Prometheus, Grafana, GPU exporter and `doctor` (tutorial 05)
+- [x] P0.6 One-command start and the Phase 0 smoke test (tutorial 06)
+- [x] P0.7 CI skeleton and pre-commit checks (tutorial 07)
+- [x] P0.8 Phase close (COMMANDS.md section 14)
+- [x] Follow-ups: clear error when docker isn't on PATH, with a DOCKER_EXE fallback (COMMANDS.md sections 15–16); model alias, resolved model, provider and fallback on every trace, failed calls marked `call_failed` (tutorial 08)
 - [x] Done when: one command starts everything; a call to each model shows in Langfuse with tokens, latency, VRAM
       (evals/results/phase0-smoke-20261211T183258Z.json)
 
@@ -30,8 +50,14 @@ Last updated: 2026-12-12
 Phase 0 smoke (2026-12-11, qwen3:8b Q4_K_M ctx 8192; nvidia/nemotron-3-ultra-550b-a55b:free; prompt phase0-smoke-v1; commit: uncommitted):
 reader 23/2 tokens, 0.157 s, VRAM 6218/8151 MiB (model 5908 MiB, 100% GPU); planner 23/17 tokens (14 reasoning), 1.156 s; 1 OpenRouter request.
 
+P1.1 (2026-12-17, branch phase1/p1.1-schema-migrations): 88 unit tests and 20 integration tests pass; migration 0001 at head on the dev database.
+
 ## Blockers and questions
-- Docker Desktop stale port forwards after sleep (D-005): handled by doctor + recovery ladder.
+- CI on GitHub: resolved. First run passed on 2026-12-13 (push to main); PR #1's run and the post-merge run on main passed on 2026-12-17.
+- OpenRouter free tier is 50 requests/day: check before Phase 4, whose planner bake-off spends requests. The Build Plan's decision point on the one-time $10 top-up is "before Phase 9".
+- Trace content policy: decide before Phase 5 what document and tool text Langfuse may store, since traces aren't the audit log (D-011).
+- LiteLLM mock-testing switch (D-009): turn it off before Phase 9.
+- Docker Desktop stale port forwards (D-005): handled by doctor and the recovery ladder.
 
 ## Posts published
 -
