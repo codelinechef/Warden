@@ -878,20 +878,89 @@ uv run pytest -m integration
 
 ---
 
-## 20. Daily use
+## 20. Phase 1, Task P1.2: EDGAR downloader
 
-The eleven commands you'll run most, in a typical session order.
+Needs `EDGAR_USER_AGENT` in `.env`: a name and contact email, e.g. `Your Name you@example.com` (placeholder; the SEC requires a declared User-Agent). The downloader never prints it.
+
+```powershell
+git fetch origin
+git rev-list --left-right --count main...origin/main
+```
+**[reusable]** Before starting a task: `0	0` means local main and GitHub's main are the same commit. `0	3` means GitHub has 3 commits you don't (for example after a PR merge).
+
+```powershell
+git switch main
+git merge --ff-only origin/main
+git switch -c phase1/p1.2-edgar-downloader
+```
+**[reusable pattern]** Move local main forward to GitHub's main (fails safely instead of creating a merge if they diverged), then start the task branch from it.
+
+```powershell
+uv remove --dev httpx
+uv add "httpx>=0.29.0"
+uv add "pydantic>=2.14.4"
+```
+**[one-time]** httpx becomes a runtime dependency (the downloader ships in the package), and pydantic is added for the manifest models (D-017). Success: `+ pydantic==2.14.4`; `uv.lock` updated.
+
+```powershell
+uv run pytest -m edgar
+```
+**[reusable, 1 real request to SEC EDGAR]** Opt-in network test: fetches Apple's submissions JSON through the real client. Excluded from `test` by default. Success: `1 passed`.
+
+```powershell
+uv run python -m warden.ingest.edgar resolve
+```
+**[one-time]** Fills in names and 10-digit CIKs for tickers in `config/corpus.toml` from the SEC's `company_tickers.json` (1 request). Only rows without a CIK are filled, so a documented override (XOM, D-016) is kept. Success: one `TICKER CIK NAME` line per company, `Requests made: 1`.
+
+```powershell
+.\scripts\tasks.ps1 download
+```
+**[reusable]** `uv run python -m warden.ingest.edgar download`. First run (no manifest): selects each company's latest 5 10-Ks with year ≤ 2025, downloads them to `data\raw\edgar\<cik>\<accession_no>\<primary_document>` and writes `evals\datasets\corpus\edgar_manifest.json`. Success on 2026-12-17: `Filings: 50   Total bytes: 260,409,659 (248.3 MiB)`, `Requests made: 98   Downloaded: 50`, `Failures: 0`. Later runs verify every file by sha256 with no requests: `Requests made: 0   Downloaded: 0   Skipped (sha256 verified, no request): 50`. Linux/CI: `make download`.
+
+```powershell
+.\scripts\tasks.ps1 download --refresh
+```
+**[reusable, only when needed]** Reads submissions again for companies in `corpus.toml` that are missing from the manifest, and only those. Without it, such a company is reported as a failure: `not in the manifest; rerun with --refresh to select it`.
+
+```powershell
+git status --short --ignored data/
+```
+**[reusable]** Proves the raw filings stay out of git. Success: `!! data/` (ignored). `??` or `A` would mean they could be committed.
+
+If a run reports `sha256 ... does not match the manifest; not overwritten`: the file named in the message changed on disk. Find out why; delete that one file and rerun `download` to fetch it again (the new bytes are checked against the manifest too).
+
+```powershell
+.\scripts\tasks.ps1 lint
+.\scripts\tasks.ps1 test
+uv run pytest -m integration
+.\scripts\tasks.ps1 precommit
+```
+**[reusable]** The finish line. Success here: lint clean, `142 passed`, `24 passed`, every hook `Passed`.
+
+```powershell
+git push -u origin phase1/p1.2-edgar-downloader
+gh pr create --base main --title "P1.2: EDGAR downloader" --body-file <path-to-pr-body.md>
+gh pr checks <pr-number> --watch
+```
+**[reusable pattern]** Push the task branch, open its PR into main, and wait for the GitHub Actions checks. Success: both `lint and unit tests` and `secret scan (gitleaks)` show `pass`. Never push to main; you review and merge.
+
+---
+
+## 21. Daily use
+
+The twelve commands you'll run most, in a typical session order.
 
 | # | Command | When |
 | --- | --- | --- |
 | 1 | `./scripts/tasks.ps1 up` | Start of a session: start the stack and wait until healthy |
 | 2 | `./scripts/tasks.ps1 migrate` | After `up`, and after pulling new migrations: brings the database schema to the latest revision (safe to rerun) |
-| 3 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
-| 4 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
-| 5 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
-| 6 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
-| 7 | `uv sync` | After pulling or changing dependencies |
-| 8 | `./scripts/tasks.ps1 lint` | Before calling a task done |
-| 9 | `./scripts/tasks.ps1 test` | Before calling a task done |
-| 10 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
-| 11 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |
+| 3 | `./scripts/tasks.ps1 download` | After a fresh clone or when data/ was cleared: gets the corpus filings and verifies every file against the committed manifest (0 requests when nothing is missing) |
+| 4 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
+| 5 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
+| 6 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
+| 7 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
+| 8 | `uv sync` | After pulling or changing dependencies |
+| 9 | `./scripts/tasks.ps1 lint` | Before calling a task done |
+| 10 | `./scripts/tasks.ps1 test` | Before calling a task done |
+| 11 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
+| 12 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |

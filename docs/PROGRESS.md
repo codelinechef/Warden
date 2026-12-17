@@ -7,7 +7,7 @@ Last updated: 2026-12-17
 | Stage | Phase | Weekend(s) | Status | Key result |
 | --- | --- | --- | --- | --- |
 | A. Foundation | 0. Setup | 12–13 Dec 2026 | Done | Full smoke 23/23 PASS: reader 0.157 s, planner 1.156 s, VRAM 6218/8151 MiB, Qwen 100% on GPU |
-| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | P1.1 schema and migrations merged (PR #1) |
+| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | 50 filings downloaded and verified (10 companies × 2021–2025, 248.3 MiB) |
 | A. Foundation | 2. Retrieval (Gate 1) | 26 Dec – 4 Jan 2027 | Not started | |
 | B. Core system | 3. Answers and multi-tenant auth | 9–18 Jan | Not started | |
 | B. Core system | 4. Baseline agent and suites (Gate 2) | 23 Jan – 1 Feb | Not started | |
@@ -24,7 +24,7 @@ Dates are the Build Plan's; if a weekend slips, every later date moves back one 
 Done when: 50 filings ingested and a chunk-statistics report is in the repo (Build Plan, Phase 1).
 
 - [x] P1.1 Core schema and Alembic migrations: tenants, documents, chunks (tutorial 09)
-- [ ] P1.2 EDGAR downloader: 10 companies x 5 fiscal years, committed manifest (tutorial 10)
+- [x] P1.2 EDGAR downloader: 10 companies x 5 fiscal years, committed manifest (tutorial 10)
 - [ ] P1.3 Parse filings with Docling (tutorial 11)
 - [ ] P1.4 Structure-aware chunking by section, with metadata (tutorial 12)
 - [ ] P1.5 Store documents and chunks in Postgres (tutorial 13)
@@ -51,6 +51,9 @@ Phase 0 smoke (2026-12-11, qwen3:8b Q4_K_M ctx 8192; nvidia/nemotron-3-ultra-550
 reader 23/2 tokens, 0.157 s, VRAM 6218/8151 MiB (model 5908 MiB, 100% GPU); planner 23/17 tokens (14 reasoning), 1.156 s; 1 OpenRouter request.
 
 P1.1 (2026-12-17, branch phase1/p1.1-schema-migrations): 88 unit tests and 20 integration tests pass; migration 0001 at head on the dev database.
+
+P1.2 EDGAR download (2026-12-17, branch phase1/p1.2-edgar-downloader; manifest evals/datasets/corpus/edgar_manifest.json):
+50 filings (10 companies × years 2021–2025), 260,409,659 bytes (248.3 MiB); first run 98 requests, 50 downloads, 0 failures; second run 0 requests, 50 skipped (sha256 verified). Largest file: JPMorgan 2021, 16,005,881 bytes. Tests: 142 unit, 24 integration, 1 opt-in `edgar`.
 
 ## Blockers and questions
 - CI on GitHub: resolved. First run passed on 2026-12-13 (push to main); PR #1's run and the post-merge run on main passed on 2026-12-17.
