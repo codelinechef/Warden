@@ -1,0 +1,64 @@
+# Warden corpus: companies whose 10-K filings make up the document set (Phase 1).
+# CIKs were resolved once from https://www.sec.gov/files/company_tickers.json with
+#   uv run python -m warden.ingest.edgar resolve
+# and are committed: a ticker can move to another company, a CIK never changes.
+# `resolve` only fills in missing CIKs; a CIK set by hand keeps its `note` explaining why.
+#
+# [selection]: each company contributes its latest `filings_per_company` 10-Ks whose year is
+# at most `max_year` (year as defined in warden/ingest/edgar.py: YEAR_DEFINITION), so every
+# company covers the same fiscal years.
+
+[selection]
+filings_per_company = 5
+max_year = 2025
+
+[[company]]
+name = "Apple Inc."
+ticker = "AAPL"
+cik = "0000320193"
+
+[[company]]
+name = "MICROSOFT CORP"
+ticker = "MSFT"
+cik = "0000789019"
+
+[[company]]
+name = "NVIDIA CORP"
+ticker = "NVDA"
+cik = "0001045810"
+
+[[company]]
+name = "AMAZON COM INC"
+ticker = "AMZN"
+cik = "0001018724"
+
+[[company]]
+name = "JPMORGAN CHASE & CO"
+ticker = "JPM"
+cik = "0000019617"
+
+[[company]]
+name = "JOHNSON & JOHNSON"
+ticker = "JNJ"
+cik = "0000200406"
+
+[[company]]
+name = "EXXON MOBIL CORP"
+ticker = "XOM"
+cik = "0000034088"
+note = "Override (2026-12-17): company_tickers.json maps XOM to 0002115436 (ExxonMobil Holdings Corp), a new registrant with no 10-K filings. Exxon Mobil Corp's annual reports are filed under 0000034088."
+
+[[company]]
+name = "Walmart Inc."
+ticker = "WMT"
+cik = "0000104169"
+
+[[company]]
+name = "COCA COLA CO"
+ticker = "KO"
+cik = "0000021344"
+
+[[company]]
+name = "CATERPILLAR INC"
+ticker = "CAT"
+cik = "0000018230"
