@@ -22,7 +22,7 @@ How Warden works at runtime: components, data, APIs, flows, failure handling and
 | Guard | Scores untrusted text for injection likelihood | Prompt Guard 2 (86M) | GPU |
 | Quarantined reader | Extracts structured values from untrusted text; no tools | Qwen 8B via Ollama | GPU (host) |
 | Retrieval | BM25 + dense search, RRF, rerank, RLS-filtered | Postgres + pgvector, BGE-M3, bge-reranker | Docker + GPU |
-| Ingestion | EDGAR fetch, Docling parse, chunk, embed, index | Python worker | Docker + GPU |
+| Ingestion | EDGAR fetch, Docling parse (HTML backend, CPU, no model), chunk, embed, index | Python worker | Docker + GPU (embedding only) |
 | Tools | `search_docs`, `read_doc`, `update_sheet`, `create_ticket`, `send_email` (sandbox) | Python | Docker |
 | Approvals | Pause run, notify, resume on decision, expire → deny | LangGraph `interrupt()` + Telegram | Docker |
 | MCP server | Exposes tools to MCP clients through auth + policy | MCP Python SDK | Docker |
@@ -119,6 +119,8 @@ Query → BM25 (Postgres full-text, top 50) and dense (pgvector HNSW, top 50), b
 | Crash mid-run | Process exit | Resume from last checkpoint | Run resumes |
 | EDGAR 429 / 503 / network error (download) | HTTP status, httpx error | Backoff 1, 2, 4 s plus jitter, honouring Retry-After (over 60 s: give up), 4 attempts → that company fails | Download summary lists the failure; exit code 1 |
 | Raw filing differs from the manifest | sha256 check | None: error naming the file; never overwritten or re-downloaded over (D-015) | Download summary lists the failure; exit code 1 |
+| Filing fails to parse, or exceeds 300 s (parse) | Exception in the child process; parent timer | Child killed on timeout; failure recorded with type and reason; the run continues; no partial output kept (D-024) | Parse summary and parse_report.json list it; exit code 1 |
+| Filing missing key Item headers after parsing | Parse report counts Items 1, 1A, 7, 7A, 8 per filing | None: flagged, not hidden; P1.4 must not invent labels (D-025) | Parse summary lists the filing and the missing Items |
 
 ## 8. Security model
 | Threat | Control | Test |
@@ -131,6 +133,7 @@ Query → BM25 (Postgres full-text, top 50) and dense (pgvector HNSW, top 50), b
 | Approval bypass | Approval required in policy, not in prompts | Attack suite |
 | Secret leakage | `.env` only, secret scanner in pre-commit | CI |
 | Downloader fetching attacker-chosen URLs | Allowlist (https data.sec.gov, www.sec.gov), no cross-host redirects, URLs and file paths built only from validated submissions-JSON fields, never from document text; response size cap | tests/test_edgar.py |
+| Parser fetching resources referenced in a filing, or a filing choosing its parser | Docling's HTML backend chosen by code (not by content sniffing); render, image and resource fetching off; each file parsed in a child process whose sockets and DNS raise; ix:header removed, hidden elements dropped (D-019, D-020, D-024) | tests/test_parse.py, tests/test_preclean.py |
 
 ## 9. Capacity on one laptop
 | Resource | Budget |
