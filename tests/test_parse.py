@@ -255,15 +255,60 @@ def test_a_failing_file_is_recorded_and_the_run_continues(
     assert not out.with_name(out.name + ".part").exists()
 
 
-def test_a_file_over_the_time_limit_is_a_failure_not_a_hang(tmp_path: Path) -> None:
-    with pytest.raises(ParseFailure, match="TimeoutError: parse exceeded the 0.01 s limit"):
-        run_in_subprocess(FIXTURE, tmp_path / "out.json.part", time_limit=0.01)
+@pytest.fixture
+def slow_filing(tmp_path: Path) -> Path:
+    """A synthetic filing big enough that parsing it takes seconds, not milliseconds."""
+    paragraphs = "".join(
+        f"<div><span>Paragraph {n} of a deliberately long synthetic filing.</span></div>"
+        for n in range(40_000)
+    )
+    path = tmp_path / "slow-20251231.htm"
+    path.write_text(
+        "<html><body><div><b>Item 1. Business</b></div>" + paragraphs + "</body></html>",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_a_parse_over_the_time_limit_is_killed_and_recorded(
+    slow_filing: Path, tmp_path: Path
+) -> None:
+    # Normal start-up allowance; the parse itself gets 0.5 s and needs several seconds.
+    out = tmp_path / "out.json.part"
+    with pytest.raises(ParseFailure, match="TimeoutError: parse exceeded the 0.5 s limit"):
+        run_in_subprocess(slow_filing, out, time_limit=0.5)
+    assert not out.exists()  # the killed child wrote nothing
+
+
+def test_a_slow_child_start_up_is_killed_and_recorded(tmp_path: Path) -> None:
+    with pytest.raises(ParseFailure, match="TimeoutError: child start-up exceeded the 0.01 s"):
+        run_in_subprocess(FIXTURE, tmp_path / "out.json.part", time_limit=120, startup_limit=0.01)
+
+
+def test_time_limit_failure_is_in_the_report(
+    corpus: tuple[Manifest, Path, Path], slow_filing: Path
+) -> None:
+    manifest, raw_dir, parsed_dir = corpus
+    first = manifest.filings[0]
+
+    def runner(raw: Path, out: Path, time_limit: float) -> WorkerResult:
+        target = slow_filing if first.accession_no in str(raw) else raw
+        return run_in_subprocess(target, out, time_limit=time_limit)
+
+    run = run_parse(
+        manifest, raw_dir, parsed_dir, runner=runner, version="v", time_limit=0.5, now=lambda: NOW
+    )
+    report = build_report(manifest, run, "v", time_limit=0.5)
+    assert report.filings[0].status == "failed"
+    assert report.filings[0].error == "TimeoutError: parse exceeded the 0.5 s limit"
+    assert report.filings[1].status == "ok"  # the run carried on
 
 
 def test_subprocess_worker_parses_with_network_blocked(tmp_path: Path) -> None:
     result = run_in_subprocess(FIXTURE, tmp_path / "out.json.part", time_limit=120)
     assert result.items_found == ["1", "1A", "7", "7A", "8"]
     assert result.peak_mib > 0
+    assert result.cpu_seconds > 0 and result.seconds > 0
     assert (tmp_path / "out.json.part").stat().st_size > 0
 
 
@@ -278,6 +323,8 @@ def test_report_flags_missing_items_and_is_stable(
     run = run_parse(manifest, raw_dir, parsed_dir, runner=runner, version="v", now=lambda: NOW)
     report = build_report(manifest, run, "v")
     assert report.totals.ok == 2 and report.totals.complete_key_items == 2
+    assert "keep-awake" in report.timing_note
+    assert report.filings[0].cpu_seconds is not None
     assert report.filings[0].key_items_found == list(KEY_ITEMS)
     assert report.filings[0].promoted[2].shape == "table"
 

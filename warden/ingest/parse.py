@@ -23,9 +23,16 @@ HOW A FILE IS PARSED (one at a time, never in parallel):
      before the first heading (cover page, table of contents) stays in the body.
   3. Each file runs in its own child process (multiprocessing "spawn"). The child blocks
      all network access (socket connect/resolve raise NetworkBlockedError) before importing
-     Docling, so a parser that tried to fetch something fails closed. The parent waits at
-     most TIME_LIMIT_S and kills the child after that: a hang becomes a recorded failure.
+     Docling, so a parser that tried to fetch something fails closed. The child imports
+     Docling and reports "ready" (allowed STARTUP_LIMIT_S); from then the parent allows the
+     parse TIME_LIMIT_S and kills the child after that: a hang becomes a recorded failure.
      Peak memory is the child's own peak resident set size.
+
+TIMING: each filing records wall time (time.perf_counter) and CPU time (time.process_time)
+of its parse. Parsing is single-threaded and CPU-bound, so the two should be close; a large
+gap means the process was waiting, for example while the computer slept. On Windows the
+limit is a WaitForMultipleObjects timeout, which does not advance during sleep or Modern
+Standby, while perf_counter does: run the parse with the computer kept awake.
 
 SECURITY: filing content is untrusted data. It is parsed, never executed; no URL in it is
 followed; no path is taken from it. No model and no GPU are used.
@@ -68,7 +75,8 @@ from warden.ingest.preclean import PRECLEAN_VERSION, item_number, preclean
 
 PARSED_DIR = REPO / "data" / "parsed" / "edgar"  # git-ignored (data/ in .gitignore)
 REPORT_FILE = REPO / "evals" / "datasets" / "corpus" / "parse_report.json"
-TIME_LIMIT_S = 300.0  # about 7x the slowest file measured before building (42.3 s)
+TIME_LIMIT_S = 300.0  # per parse; about 7x the slowest file measured before building (42.3 s)
+STARTUP_LIMIT_S = 120.0  # child start and Docling import, before the parse clock starts
 KEY_ITEMS: tuple[str, ...] = ("1", "1A", "7", "7A", "8")
 DOCLING_DISTRIBUTION = "docling-slim"
 
@@ -105,7 +113,8 @@ class WorkerResult(BaseModel):
 
     input_sha256: str
     cleaned_sha256: str
-    seconds: float
+    seconds: float  # wall time of the parse
+    cpu_seconds: float  # CPU time of the parse; a large gap to `seconds` means waiting
     peak_mib: float
     removed_ix_headers: int
     texts: int
@@ -143,6 +152,7 @@ class ReportEntry(BaseModel):
     status: Literal["ok", "failed"]
     error: str | None = None
     seconds: float | None = None
+    cpu_seconds: float | None = None
     peak_mib: float | None = None
     output_bytes: int | None = None
     texts: int | None = None
@@ -163,6 +173,8 @@ class ReportTotals(BaseModel):
     failed: int
     total_parse_seconds: float
     max_parse_seconds: float
+    total_cpu_seconds: float
+    max_cpu_seconds: float
     max_peak_mib: float
     total_output_bytes: int
     complete_key_items: int
@@ -181,6 +193,11 @@ class ParseReport(BaseModel):
     preclean_version: str
     key_items: list[str] = Field(default_factory=lambda: list(KEY_ITEMS))
     time_limit_s: float
+    timing_note: str = (
+        "Timings come from one run with the computer kept awake (keep-awake on). seconds is "
+        "wall time and cpu_seconds CPU time of each parse; a large gap between them means the "
+        "process was waiting (sleep, stall) and the wall time is not parse time."
+    )
     totals: ReportTotals
     filings: list[ReportEntry]
 
@@ -292,19 +309,21 @@ def parse_file(raw: Path, out: Path) -> WorkerResult:
     """Pre-clean and parse one raw filing; write the DoclingDocument JSON to `out`."""
     from docling_core.types.doc import DocItemLabel
 
-    start = time.perf_counter()
+    start, cpu_start = time.perf_counter(), time.process_time()
     body = raw.read_bytes()
     cleaned = preclean(body)
     doc = convert_html(cleaned.html, raw.name)
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.save_as_json(out, indent=None)
     seconds = time.perf_counter() - start
+    cpu_seconds = time.process_time() - cpu_start
     headers = [t for t in doc.texts if t.label == DocItemLabel.SECTION_HEADER]
     found = [n for n in (item_number(h.text) for h in headers) if n is not None]
     return WorkerResult(
         input_sha256=sha256_bytes(body),
         cleaned_sha256=sha256_bytes(cleaned.html),
         seconds=round(seconds, 2),
+        cpu_seconds=round(cpu_seconds, 2),
         peak_mib=round(peak_rss_mib(), 1),
         removed_ix_headers=cleaned.removed_ix_headers,
         texts=len(doc.texts),
@@ -325,11 +344,21 @@ def sha256_bytes(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
+def preload_docling() -> None:
+    """Import what convert_html and parse_file use, so the parse clock excludes it."""
+    import docling.backend.html_backend  # noqa: F401
+    import docling.datamodel.backend_options  # noqa: F401
+    import docling.datamodel.document  # noqa: F401
+    import docling_core.types.doc  # noqa: F401
+
+
 def worker_main(raw: str, out: str, conn: multiprocessing.connection.Connection) -> None:
     """Entry point of the child process."""
     block_network()
     os.environ["HF_HUB_OFFLINE"] = "1"  # belt and braces: no model hub access either
     try:
+        preload_docling()
+        conn.send(("ready", None))
         conn.send(("ok", parse_file(Path(raw), Path(out)).model_dump(mode="json")))
     except Exception as exc:  # reported to the parent, which records it as a failure
         conn.send(("error", f"{type(exc).__name__}: {str(exc)[:300]}"))
@@ -347,22 +376,39 @@ class ParseFailure(Exception):
 Runner = Callable[[Path, Path, float], WorkerResult]
 
 
-def run_in_subprocess(raw: Path, out: Path, time_limit: float) -> WorkerResult:
-    """Parse in a fresh child process; kill it after `time_limit` seconds."""
+def receive(
+    receiver: multiprocessing.connection.Connection,
+    proc: multiprocessing.process.BaseProcess,
+    limit: float,
+    what: str,
+) -> tuple[str, Any]:
+    """Wait at most `limit` seconds for the child's next message; kill it otherwise."""
+    if not receiver.poll(limit):
+        proc.kill()
+        raise ParseFailure(f"TimeoutError: {what} exceeded the {limit:g} s limit")
+    try:
+        status, payload = receiver.recv()
+    except EOFError:
+        proc.join(5)
+        raise ParseFailure(f"WorkerCrashed: child exited with code {proc.exitcode}") from None
+    return status, payload
+
+
+def run_in_subprocess(
+    raw: Path, out: Path, time_limit: float, startup_limit: float = STARTUP_LIMIT_S
+) -> WorkerResult:
+    """Parse in a fresh child process. The child gets `startup_limit` seconds to import
+    Docling and report ready, then `time_limit` seconds for the parse; past either it is
+    killed and the filing is recorded as failed."""
     ctx = multiprocessing.get_context("spawn")
     receiver, sender = ctx.Pipe(duplex=False)
     proc = ctx.Process(target=worker_main, args=(str(raw), str(out), sender), daemon=True)
     proc.start()
     sender.close()
     try:
-        if not receiver.poll(time_limit):
-            proc.kill()
-            raise ParseFailure(f"TimeoutError: parse exceeded the {time_limit:g} s limit")
-        try:
-            status, payload = receiver.recv()
-        except EOFError:
-            proc.join(5)
-            raise ParseFailure(f"WorkerCrashed: child exited with code {proc.exitcode}") from None
+        status, payload = receive(receiver, proc, startup_limit, "child start-up")
+        if status == "ready":
+            status, payload = receive(receiver, proc, time_limit, "parse")
     finally:
         proc.join(5)
         if proc.is_alive():
@@ -495,6 +541,7 @@ def report_entry(entry: ManifestEntry, meta: ParseMeta | None, error: str | None
         **base,
         status="ok",
         seconds=meta.seconds,
+        cpu_seconds=meta.cpu_seconds,
         peak_mib=meta.peak_mib,
         output_bytes=meta.output_bytes,
         texts=meta.texts,
@@ -526,6 +573,8 @@ def build_report(
         failed=len(entries) - len(ok),
         total_parse_seconds=round(sum(e.seconds or 0 for e in ok), 2),
         max_parse_seconds=max((e.seconds or 0 for e in ok), default=0.0),
+        total_cpu_seconds=round(sum(e.cpu_seconds or 0 for e in ok), 2),
+        max_cpu_seconds=max((e.cpu_seconds or 0 for e in ok), default=0.0),
         max_peak_mib=max((e.peak_mib or 0 for e in ok), default=0.0),
         total_output_bytes=sum(e.output_bytes or 0 for e in ok),
         complete_key_items=sum(1 for e in ok if not e.missing_key_items),
@@ -565,6 +614,8 @@ def summary(manifest: Manifest, run: RunResult, report: ParseReport, disk_bytes:
         f"Parse time (all filings, from sidecars): total {t.total_parse_seconds:.1f} s, "
         f"worst {t.max_parse_seconds:.1f} s"
         + (f" ({worst.ticker} {worst.year})" if worst and worst.seconds else ""),
+        f"CPU time (all filings): total {t.total_cpu_seconds:.1f} s, "
+        f"worst {t.max_cpu_seconds:.1f} s",
         f"Worst peak memory: {t.max_peak_mib:,.1f} MiB",
         f"Parsed JSON: {t.total_output_bytes:,} bytes; data/parsed on disk: {disk_bytes:,} bytes "
         f"({disk_bytes / 2**20:,.1f} MiB)",
