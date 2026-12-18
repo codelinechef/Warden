@@ -51,7 +51,8 @@ import os
 import socket
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from io import BytesIO
@@ -598,6 +599,36 @@ def save_report(report: ParseReport, path: Path = REPORT_FILE) -> None:
     write_atomic(path, body.encode("utf-8"))
 
 
+class ParseLockedError(RuntimeError):
+    """Another parse run holds the lock on the parsed cache."""
+
+
+@contextmanager
+def parse_lock(parsed_dir: Path = PARSED_DIR) -> Iterator[Path]:
+    """Exclusive lock so two parse runs never write the same cache or report at once.
+
+    The lock is a file created with O_CREAT | O_EXCL (atomic on Windows and POSIX) holding
+    the owner's PID; it is removed when the run ends, even on error. A crash can leave it
+    behind: the error message says how to clear it.
+    """
+    parsed_dir.mkdir(parents=True, exist_ok=True)
+    lock = parsed_dir / ".parse.lock"
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        owner = lock.read_text(encoding="utf-8").strip() or "unknown"
+        raise ParseLockedError(
+            f"another parse run holds {lock} (pid {owner}). If no parse is running, a previous "
+            "run crashed: delete that file and run again."
+        ) from None
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(str(os.getpid()))
+    try:
+        yield lock
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def dir_bytes(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file()) if path.exists() else 0
 
@@ -643,9 +674,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"ERROR: no manifest at {MANIFEST_FILE}; run `download` first.", file=sys.stderr)
         return 2
     version = docling_version()
-    run = run_parse(manifest, version=version)
-    report = build_report(manifest, run, version)
-    save_report(report)
+    try:
+        with parse_lock(PARSED_DIR):
+            run = run_parse(manifest, version=version)
+            report = build_report(manifest, run, version)
+            save_report(report)
+    except ParseLockedError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     print(summary(manifest, run, report, dir_bytes(PARSED_DIR)))
     return 1 if run.failures else 0
 

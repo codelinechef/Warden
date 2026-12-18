@@ -16,12 +16,14 @@ from warden.ingest.parse import (
     KEY_ITEMS,
     NetworkBlockedError,
     ParseFailure,
+    ParseLockedError,
     WorkerResult,
     block_network,
     build_report,
     convert_html,
     output_paths,
     parse_file,
+    parse_lock,
     run_in_process,
     run_in_subprocess,
     run_parse,
@@ -350,3 +352,16 @@ def test_failed_filing_appears_in_the_report(corpus: tuple[Manifest, Path, Path]
     assert report.filings[0].status == "failed"
     assert report.filings[0].error is not None and "FileNotFoundError" in report.filings[0].error
     assert report.totals.failed == 1
+
+
+def test_a_second_concurrent_run_is_refused(tmp_path: Path) -> None:
+    with parse_lock(tmp_path) as lock:
+        assert lock.read_text(encoding="utf-8").isdigit()  # owner PID
+        with (
+            pytest.raises(ParseLockedError, match="another parse run holds"),
+            parse_lock(tmp_path),
+        ):
+            pass
+    assert not lock.exists()  # released at the end of the run
+    with parse_lock(tmp_path):  # and can be taken again
+        pass
