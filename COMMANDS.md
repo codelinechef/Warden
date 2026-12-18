@@ -946,21 +946,87 @@ gh pr checks <pr-number> --watch
 
 ---
 
-## 21. Daily use
+## 21. Phase 1, Task P1.3: Docling parsing
 
-The twelve commands you'll run most, in a typical session order.
+```powershell
+git fetch origin
+git rev-list --left-right --count main...origin/main
+git switch main
+git pull --ff-only
+git switch -c phase1/p1.3-docling-parsing
+```
+**[reusable pattern]** Start the task from GitHub's main. Success: `0	6` before the pull (6 commits from the P1.2 merge), `0	0` after it, then `Switched to a new branch`.
+
+```powershell
+uv add "docling-slim[format-web]==2.159.1"
+```
+**[one-time]** Docling's HTML parsing without torch or playwright (D-018): 46 packages, about 141 MB. Success: `+ docling-slim==2.159.1` and `uv.lock` updated.
+
+```powershell
+.\scripts\tasks.ps1 parse
+```
+**[reusable]** `uv run python -m warden.ingest.parse` (Linux/CI: `make parse`). Parses every filing in the manifest into `data\parsed\edgar\<cik>\<accession_no>\<primary_document>.json` plus a `.meta.json` sidecar and writes `evals\datasets\corpus\parse_report.json`. Success on 2026-12-18 (first run, about 8.5 minutes): `Filings: 50   Parsed now: 50   Cached (skipped): 0   Failed: 0`, `All key Items 1, 1A, 7, 7A, 8 as headers: 48/50`. Second run: `Parsed now: 0   Cached (skipped): 50`. Exit code 1 if any filing failed, 2 if there's no manifest or another parse is running. For timings you'll quote, keep the computer awake and on AC power (a sleep shows up as a gap between `seconds` and `cpu_seconds` in the report).
+
+```powershell
+Remove-Item -Recurse -Force data\parsed\edgar
+```
+**[only when needed]** Throws away the parse cache (git-ignored task output) to force a full reparse. Not needed after a Docling or pre-clean change: the cache key already reparses exactly what changed.
+
+If a run says `another parse run holds ...\.parse.lock`: wait for the other run, or, if none is running, a previous run crashed; delete that file and run again.
+
+```powershell
+uv run python scripts/spot_check_headings.py
+```
+**[reusable]** Prints each promoted Item heading of 5 filings (AAPL 2025, AMZN 2024, JPM 2025, WMT 2025, XOM 2022) with the first 80 characters that follow it. Pass `TICKER:YEAR` pairs for others. Success: each heading is followed by its own section's text.
+
+```powershell
+git status --short --ignored data/
+```
+**[reusable]** Success: `!! data/` (ignored), so parsed output can't be committed.
+
+```powershell
+Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-Power'; Id=42,107,506,507; StartTime=(Get-Date).AddHours(-2)}
+```
+**[reusable, diagnosis]** Lists sleep (42/107) and Modern Standby (506/507) events in the last 2 hours. Use it when parse timings look impossible. Success for a clean timing run: no events during the run (with none at all PowerShell prints `No events were found that match the specified selection criteria`).
+
+```powershell
+uv run pytest tests/test_parse.py tests/test_preclean.py -q
+```
+**[reusable]** The 44 parsing tests, including the real time-limit test. Success: `44 passed`.
+
+```powershell
+.\scripts\tasks.ps1 lint
+.\scripts\tasks.ps1 test
+uv run pytest -m integration
+.\scripts\tasks.ps1 precommit
+```
+**[reusable]** The finish line. Success here: lint clean, `186 passed`, `24 passed`, every hook `Passed`. Integration needs the stack up (`.\scripts\tasks.ps1 up`).
+
+```powershell
+git push -u origin phase1/p1.3-docling-parsing
+gh pr create --base main --title "P1.3: Docling parsing" --body-file <path-to-pr-body.md>
+gh pr checks <pr-number> --watch
+```
+**[reusable pattern]** Push the task branch, open its PR into main and wait for CI. Success: every check `pass`. You review and merge.
+
+---
+
+## 22. Daily use
+
+The thirteen commands you'll run most, in a typical session order.
 
 | # | Command | When |
 | --- | --- | --- |
 | 1 | `./scripts/tasks.ps1 up` | Start of a session: start the stack and wait until healthy |
 | 2 | `./scripts/tasks.ps1 migrate` | After `up`, and after pulling new migrations: brings the database schema to the latest revision (safe to rerun) |
 | 3 | `./scripts/tasks.ps1 download` | After a fresh clone or when data/ was cleared: gets the corpus filings and verifies every file against the committed manifest (0 requests when nothing is missing) |
-| 4 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
-| 5 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
-| 6 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
-| 7 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
-| 8 | `uv sync` | After pulling or changing dependencies |
-| 9 | `./scripts/tasks.ps1 lint` | Before calling a task done |
-| 10 | `./scripts/tasks.ps1 test` | Before calling a task done |
-| 11 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
-| 12 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |
+| 4 | `./scripts/tasks.ps1 parse` | After `download`: parses new or changed filings into data/parsed (0 parsed when nothing changed); writes parse_report.json |
+| 5 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
+| 6 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
+| 7 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
+| 8 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
+| 9 | `uv sync` | After pulling or changing dependencies |
+| 10 | `./scripts/tasks.ps1 lint` | Before calling a task done |
+| 11 | `./scripts/tasks.ps1 test` | Before calling a task done |
+| 12 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
+| 13 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |

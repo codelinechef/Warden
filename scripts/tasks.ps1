@@ -26,6 +26,7 @@ $Tasks = [ordered]@{
     up                 = "Check Ollama, start the stack, wait until healthy, then run doctor"
     migrate            = "Apply database migrations up to the latest (alembic upgrade head; needs 'up')"
     download           = "Download/verify the 10-K corpus from SEC EDGAR (needs EDGAR_USER_AGENT; add --refresh)"
+    parse              = "Parse the downloaded filings with Docling into data/parsed (cached; writes parse_report.json)"
     down               = "Stop the stack; data volumes are KEPT (docker compose down)"
     ps                 = "Show stack containers and health (docker compose ps)"
     logs               = "Show recent stack logs; extra args pass through, e.g. 'logs -f'"
@@ -119,6 +120,8 @@ switch ($Command) {
     "migrate" { Invoke-Step "uv" @("run", "alembic", "upgrade", "head") }
     # Reruns verify files against evals/datasets/corpus/edgar_manifest.json and download nothing.
     "download" { Invoke-Step "uv" (@("run", "python", "-m", "warden.ingest.edgar", "download") + $Rest) }
+    # One filing at a time in a child process with the network blocked; reruns parse nothing.
+    "parse" { Invoke-Step "uv" @("run", "python", "-m", "warden.ingest.parse") }
     "down" { Invoke-Step "docker" @("compose", "down") }
     "ps" { Invoke-Step "docker" @("compose", "ps") }
     "logs" { Invoke-Step "docker" (@("compose", "logs", "--tail", "100") + $Rest) }

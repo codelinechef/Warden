@@ -81,6 +81,7 @@ flowchart LR
 | Executor → Tools | Tool calls | Every call passes the policy engine |
 | API → Postgres | Queries | RLS with session user and tenant; app role is not table owner |
 | MCP client → API | Tool calls | Same auth and policy as the UI; tool descriptions fixed server-side |
+| SEC EDGAR → ingest worker | Filing bytes (untrusted) | Downloaded only from allowlisted hosts by URLs built from structured fields; verified by sha256 against the committed manifest; parsed as data in a network-blocked child process, by a parser our code chooses; nothing in a filing picks a URL, path, parser or step (D-015, D-019, D-024) |
 
 ## 5. Data-flow labels
 Every value carries `{source, trust, tenant}`.
