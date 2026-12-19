@@ -33,13 +33,13 @@ How Warden works at runtime: components, data, APIs, flows, failure handling and
 ## 3. Data model (Postgres)
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `tenants` | id, name | Two synthetic firms |
+| `tenants` | id, slug, name, created_at | Two synthetic firms; `slug` (from 0002) is what `--tenant` names, allowlisted in `config/tenants.toml` (D-037) |
 | `teams` | id, tenant_id, name | |
 | `users` | id, tenant_id, email, password_hash, role | role: analyst, lead, admin |
 | `memberships` | user_id, team_id | |
-| `documents` | id, tenant_id, company, cik, year, form, accession_no, source_url, sha256, ingested_at | One row per filing; unique per tenant by sha256 and by accession_no; year = calendar year of the 10-K's reportDate, a reportDate in 1–7 January counting as the previous year (D-014) |
+| `documents` | id, tenant_id, company, cik, year, form, accession_no, source_url, sha256, ingested_at; from 0002: chunk_set_sha256, chunker_version | One row per filing; unique per tenant by sha256 and by accession_no; chunk_set_sha256 + chunker_version say which chunk set is loaded (D-036); index (tenant_id, company, year); year = calendar year of the 10-K's reportDate, a reportDate in 1–7 January counting as the previous year (D-014) |
 | `document_access` | document_id, team_id | Which teams can read which documents |
-| `chunks` | id, document_id, tenant_id, section, ordinal, text, tsv (tsvector), embedding vector(1024), token_count; from P1.5 (migration 0002): chunk_key, section_title, part, section_source, section_evidence, is_table, is_pointer, split_sentence, row_as_text, page | HNSW index on embedding, GIN on tsv; section nullable from 0002 (see 3.1) |
+| `chunks` | id, document_id, tenant_id, section, ordinal, text, tsv (tsvector), embedding vector(1024), token_count; from migration 0002: chunk_key, section_title, part, section_source, section_evidence, is_table, is_pointer, split_sentence, row_as_text, page | Unique per document by ordinal and by chunk_key; label rules as CHECK constraints (3.1, D-035); index (tenant_id, document_id); HNSW on embedding and GIN on tsv arrive in Phase 2; section nullable from 0002 |
 | `runs` | id, user_id, tenant_id, request, plan_json, status, started_at, ended_at, agent_variant | status: planned, running, waiting_approval, done, failed |
 | `steps` | id, run_id, ordinal, tool, args_json, labels_json, status, error | |
 | `approvals` | id, run_id, step_id, summary, decision, decided_by, expires_at | Default on expiry: deny |
@@ -50,7 +50,7 @@ How Warden works at runtime: components, data, APIs, flows, failure handling and
 **RLS:** each request sets `SET app.user_id` and `app.tenant_id`; policies on `documents`, `chunks`, `runs`, `audit_log` filter by tenant and team membership. The app connects as a non-owner role so RLS always applies.
 
 ### 3.1 Chunk fields and section labelling (P1.4)
-`python -m warden.ingest.chunk` writes one JSON line per chunk to `data/chunks/edgar/<cik>/<accession_no>.jsonl`; P1.5 loads these into `chunks`. Migration 0001 has `section NOT NULL`, so P1.5 adds migration 0002 (D-034).
+`python -m warden.ingest.chunk` writes one JSON line per chunk to `data/chunks/edgar/<cik>/<accession_no>.jsonl`; P1.5 loads these into `chunks` (3.2). Migration 0002 made `section` nullable and added the columns below (D-034, D-035).
 
 | Field | Meaning |
 | --- | --- |
@@ -82,6 +82,31 @@ flowchart TD
     O -->|yes| P{Block page inside a pointer stub's<br/>explicit range, both pages in the<br/>page sequence, start <= end?}
     P -->|yes, narrowest range| PX[page_xref: that pointer's Item]
     P -->|no| UM[unmapped, section null]
+```
+
+Database CHECK constraints (migration 0002), the same rules the loader's `ChunkLine` model checks: `section_source` is one of the five values; `section` is NULL exactly for `front_matter` and `unmapped`, and otherwise an Item number (`^[1-9][0-9]?[A-C]?$`); `section_title` and `part` are NULL exactly when `section` is; `part` is I-IV; `section_evidence` is NULL for unlabelled chunks and 1-200 characters otherwise; `page` > 0; `token_count` > 0; `chunk_key` is 64 lowercase hex.
+
+### 3.2 Loading chunks into Postgres (P1.5)
+`python -m warden.ingest.load --tenant firm-a` (task `load`) loads every manifest filing for one allowlisted tenant (D-036, D-037). It holds the parse lock, connects as the owner role (D-038) and writes `data/reports/load_report.json` (per filing written/skipped/rejected with a reason, totals, wall time, peak memory, table sizes). `scripts/verify_load.py` compares the database with `chunk_report.json`.
+
+```mermaid
+flowchart TD
+    T{--tenant in config/tenants.toml?} -->|no| X2[exit 2, no connection]
+    T -->|yes| L[take the parse lock, connect, find or create the tenant row]
+    L --> E[next manifest filing]
+    E --> V{raw sha256 = manifest, sidecar = chunker-v1,<br/>every line passes ChunkLine, ordinals 0..n-1,<br/>filing fields = manifest?}
+    V -->|no| R[rejected: reason, no write]
+    V -->|yes| S{stored metadata, sha256, chunk_set_sha256,<br/>chunker_version and chunk count all equal?}
+    S -->|yes| K[skipped: no write]
+    S -->|no| TX[one transaction: upsert document,<br/>DELETE its chunks, COPY the new set]
+    TX -->|error| RB[rolled back: rejected with the constraint name]
+    TX -->|commit| W[written]
+    R --> N
+    K --> N
+    RB --> N
+    W --> N{more filings?}
+    N -->|yes| E
+    N -->|no| J[JSONL outside the manifest: rejected<br/>report; exit 1 if anything was rejected]
 ```
 
 ## 4. API

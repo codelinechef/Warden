@@ -1082,9 +1082,62 @@ gh pr checks <pr-number> --watch
 
 ---
 
-## 23. Daily use
+## 23. Phase 1, Task P1.5: store documents and chunks in Postgres
 
-The fourteen commands you'll run most, in a typical session order.
+```powershell
+git fetch origin
+gh pr view 4 --json state,mergedAt
+git rev-list --left-right --count main...origin/main
+git switch -c phase1/p1.5-store-chunks
+```
+**[reusable pattern]** Start the task from GitHub's main once the previous PR is merged. Success: `"state":"MERGED"`, `0	0` (local main equals origin/main; otherwise `git pull --ff-only` first), then `Switched to a new branch`.
+
+```powershell
+.\scripts\tasks.ps1 doctor
+```
+**[reusable]** Postgres must be reachable before migrating. Success: `postgres (127.0.0.1:5432) running/healthy ok ok OK` and `All OK.`
+
+```powershell
+.\scripts\tasks.ps1 migrate
+```
+**[reusable]** Applies migration 0002 (chunk label columns and CHECKs, tenants.slug, documents.chunk_set_sha256/chunker_version, two indexes). Success: `Running upgrade 0001 -> 0002`. It refuses a database that already has tenant rows (`upgrade 0002 refused: table tenants already has rows`): empty it on purpose, then reload.
+
+```powershell
+.\scripts\tasks.ps1 load
+```
+**[reusable]** `uv run python -m warden.ingest.load --tenant firm-a` (Linux/CI: `make load`; another tenant: `.\scripts\tasks.ps1 load --tenant <slug>`, which must be in `config\tenants.toml`). Loads every filing in one transaction each and writes `data\reports\load_report.json`. Success on 2026-12-20, first run: `50 filings: 50 written, 0 skipped, 0 rejected`, `22,624 chunks, 6,654,077 tokens`, `wall 12.2 s, peak memory 85.3 MiB`. Second run (2.1 s): `0 written, 50 skipped, 0 rejected`. Exit code 1 if any filing was rejected (each listed as `REJECTED <ticker> <year> <accession>: <reason>`), 2 for an unknown tenant, no manifest, an unreachable database or a held parse lock.
+
+```powershell
+uv run python scripts/verify_load.py
+```
+**[reusable]** Read-only checks of the database against `evals\datasets\corpus\chunk_report.json`, Postgres' write counters, and a sanity full-text search ("goodwill impairment", Microsoft 2024; change with `--phrase`, `--cik`, `--year`). Success: `7/7 checks match chunk_report.json`; counters `chunks inserted 22,624 updated 0 deleted 0`, unchanged by a rerun of `load`.
+
+```powershell
+uv run pytest tests/test_load.py -q
+uv run pytest tests/integration/test_migrations.py tests/integration/test_load_live.py -m integration -q
+```
+**[reusable]** Loader unit tests (strict line model, file checks, allowlist, report) and the database tests (migration up/down/up, every CHECK, cascade, rerun writes nothing, re-chunk, tampered lines, rollback), all in a throwaway database `warden_test_<random>` that is dropped afterwards. Success: `46 passed`, `49 passed`.
+
+```powershell
+.\scripts\tasks.ps1 lint
+.\scripts\tasks.ps1 test
+uv run pytest -m integration
+.\scripts\tasks.ps1 precommit
+```
+**[reusable]** The finish line. Success here: lint clean, `306 passed`, `63 passed`, every hook `Passed`.
+
+```powershell
+git push -u origin phase1/p1.5-store-chunks
+gh pr create --base main --title "P1.5: store documents and chunks in Postgres" --body-file <path-to-pr-body.md>
+gh pr checks <pr-number> --watch
+```
+**[reusable pattern]** Push the task branch, open its PR into main and wait for CI. Success: every check `pass`. You review and merge.
+
+---
+
+## 24. Daily use
+
+The fifteen commands you'll run most, in a typical session order.
 
 | # | Command | When |
 | --- | --- | --- |
@@ -1093,12 +1146,13 @@ The fourteen commands you'll run most, in a typical session order.
 | 3 | `./scripts/tasks.ps1 download` | After a fresh clone or when data/ was cleared: gets the corpus filings and verifies every file against the committed manifest (0 requests when nothing is missing) |
 | 4 | `./scripts/tasks.ps1 parse` | After `download`: parses new or changed filings into data/parsed (0 parsed when nothing changed); writes parse_report.json |
 | 5 | `./scripts/tasks.ps1 chunk` | After `parse`: chunks new or changed filings into data/chunks with section labels, offline (0 chunked when nothing changed); writes chunk_report.json |
-| 6 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
-| 7 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
-| 8 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
-| 9 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
-| 10 | `uv sync` | After pulling or changing dependencies |
-| 11 | `./scripts/tasks.ps1 lint` | Before calling a task done |
-| 12 | `./scripts/tasks.ps1 test` | Before calling a task done |
-| 13 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
-| 14 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |
+| 6 | `./scripts/tasks.ps1 load` | After `chunk` (and `migrate`): loads new or changed filings into Postgres for tenant firm-a, one transaction each (0 written when nothing changed); check with `uv run python scripts/verify_load.py` |
+| 7 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
+| 8 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
+| 9 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
+| 10 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
+| 11 | `uv sync` | After pulling or changing dependencies |
+| 12 | `./scripts/tasks.ps1 lint` | Before calling a task done |
+| 13 | `./scripts/tasks.ps1 test` | Before calling a task done |
+| 14 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
+| 15 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |

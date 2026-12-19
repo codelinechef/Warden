@@ -80,10 +80,11 @@ flowchart LR
 | Tools → Reader | Untrusted text | Reader has no tools; output must match a schema |
 | Reader → Executor | Labelled values | Labels say `untrusted:<source>`; can fill argument slots only |
 | Executor → Tools | Tool calls | Every call passes the policy engine |
-| API → Postgres | Queries | RLS with session user and tenant; app role is not table owner |
+| API → Postgres | Queries | RLS with session user and tenant; app role is not table owner (Phase 3; until then ingestion runs as the owner, D-038) |
 | MCP client → API | Tool calls | Same auth and policy as the UI; tool descriptions fixed server-side |
 | SEC EDGAR → ingest worker | Filing bytes (untrusted) | Downloaded only from allowlisted hosts by URLs built from structured fields; verified by sha256 against the committed manifest; parsed as data in a network-blocked child process, by a parser our code chooses; chunked offline (network blocked for the whole run) by fixed, versioned rules; filing text shapes chunk boundaries and section labels only through those rules and never picks a URL, path, parser, rule or step (D-015, D-019, D-024, D-028, D-030) |
 | Hugging Face Hub → ingest worker | `tokenizer.json` of BAAI/bge-m3 (untrusted bytes) | Fetched once, only by `chunk`, from a URL built from `config/tokenizer.toml` (repo, pinned commit, file name); https only, one redirect, only to huggingface.co or *.hf.co; size and sha256 checked before writing and sha256 again on every load; a mismatch stops the run (D-026) |
+| Chunk files → Postgres (loader) | JSONL chunks, sidecars, the manifest (our own files, treated as untrusted) | The tenant comes only from `--tenant`, checked against `config/tenants.toml` before any connection; never from file content. Each filing is validated before any write: raw sha256 equals the manifest, every line passes a strict Pydantic model (no extra fields, no type coercion, token_count 1-512, labels consistent, chunk_key recomputed), filing fields equal the manifest; a JSONL outside the manifest is rejected. Values reach Postgres only as COPY rows or bind parameters. One transaction per filing; any error rolls it back and the run exits non-zero. Migration 0002's CHECK constraints repeat the label rules in the database. Runs as the owner role until Phase 3 (D-035 to D-038) |
 
 ## 5. Data-flow labels
 Every value carries `{source, trust, tenant}`.
@@ -118,7 +119,7 @@ auth → db         mcp_server → api services (never direct to tools)
 | ollama | host install | 11434 | Reached at `host.docker.internal` |
 
 ## 8. Architecture decisions (index)
-Recorded in `docs/DECISIONS.md` (D-001 to D-034 so far). Foundational: D-001 planner/reader split, D-002 production scope, D-003 extra scope, D-004 Postgres for everything. Ingestion: D-014 to D-025 (download, parse), D-026 to D-034 (chunking). Add one per significant choice (ADR style: context, decision, alternatives, consequences).
+Recorded in `docs/DECISIONS.md` (D-001 to D-039 so far). Foundational: D-001 planner/reader split, D-002 production scope, D-003 extra scope, D-004 Postgres for everything. Ingestion: D-014 to D-025 (download, parse), D-026 to D-034 (chunking), D-035 to D-039 (loading into Postgres). Add one per significant choice (ADR style: context, decision, alternatives, consequences).
 
 ## 9. Quality attributes → tactics
 | Attribute | Tactics |

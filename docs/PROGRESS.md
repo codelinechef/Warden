@@ -7,7 +7,7 @@ Last updated: 2026-12-20
 | Stage | Phase | Weekend(s) | Status | Key result |
 | --- | --- | --- | --- | --- |
 | A. Foundation | 0. Setup | 12–13 Dec 2026 | Done | Full smoke 23/23 PASS: reader 0.157 s, planner 1.156 s, VRAM 6218/8151 MiB, Qwen 100% on GPU |
-| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | 50 filings downloaded and verified (248.3 MiB); 50/50 parsed with Docling, 48/50 with all key Item headings; 22,624 chunks (1-512 BGE-M3 tokens), 0 invented section labels |
+| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | 50 filings downloaded and verified (248.3 MiB); 50/50 parsed with Docling, 48/50 with all key Item headings; 22,624 chunks (1-512 BGE-M3 tokens), 0 invented section labels; all 50 documents and 22,624 chunks in Postgres for tenant firm-a, counts equal to chunk_report.json, rerun writes 0 |
 | A. Foundation | 2. Retrieval (Gate 1) | 26 Dec – 4 Jan 2027 | Not started | |
 | B. Core system | 3. Answers and multi-tenant auth | 9–18 Jan | Not started | |
 | B. Core system | 4. Baseline agent and suites (Gate 2) | 23 Jan – 1 Feb | Not started | |
@@ -27,7 +27,7 @@ Done when: 50 filings ingested and a chunk-statistics report is in the repo (Bui
 - [x] P1.2 EDGAR downloader: 10 companies x 5 fiscal years, committed manifest (tutorial 10)
 - [x] P1.3 Parse filings with Docling: pre-clean, cached JSON, parse report (tutorial 11)
 - [x] P1.4 Structure-aware chunking by section, with metadata (tutorial 12)
-- [ ] P1.5 Store documents and chunks in Postgres (tutorial 13)
+- [x] P1.5 Store documents and chunks in Postgres (tutorial 13)
 - [ ] P1.6 Chunk-statistics report (tutorial 14)
 - [ ] P1.7 Phase close: done-when check, PROGRESS and DECISIONS updates
 
@@ -61,13 +61,18 @@ P1.3 Docling parse (2026-12-18, branch phase1/p1.3-docling-parsing; report evals
 P1.4 Chunking (2026-12-20, branch phase1/p1.4-chunking; report evals/datasets/corpus/chunk_report.json; chunker-v1, footer-v1, labels-v1, tables-v2; BGE-M3 tokenizer.json @ 5617a9f6, max 512 tokens, no overlap):
 50 chunked, 0 failed; 22,624 chunks, 6,654,077 tokens (per chunk min 1, median 318, p95 505, max 512; 0 over the max); every chunk has a page and a section_source. Labels: heading 14,235, page_xref 4,834 (JPM, 18 page ranges used, 0 rejected), text_fallback 494 (JNJ 2021-2022 Item 8), front_matter 773, unmapped 2,288 (JPM and XOM trailing sections, 10 threshold trips). 8,504 table chunks, 270 pointer chunks, 23 split sentences, 20 table rows as text; 9,766 footer lines removed, 1,414 page-split paragraphs rejoined. Full run from an empty cache 72.6 s, peak memory 915.0 MiB; rerun 0 chunked, 50 cached, 5.2 s. data/chunks 36.5 MiB. Tests: 260 unit, 24 integration, 1 opt-in `edgar`.
 
+P1.5 Load into Postgres (2026-12-20, branch phase1/p1.5-store-chunks; migration 0002 at head on the dev database; tenant firm-a; chunker-v1):
+first run 50 written, 0 skipped, 0 rejected: 22,624 chunks, 6,654,077 tokens; wall 12.2 s, peak memory 85.3 MiB. Rerun: 0 written, 50 skipped, 2.1 s, 83.8 MiB; Postgres counters after two reruns still show only the first run's inserts (chunks 22,624, documents 50, tenants 1) and 0 updates, 0 deletes. `scripts/verify_load.py`: 7/7 checks equal chunk_report.json (50 documents, 22,624 chunks, 6,654,077 tokens; per section_source heading 14,235, page_xref 4,834, text_fallback 494, front_matter 773, unmapped 2,288; 0 of 50 filings differ in chunks, tokens or section_source counts; 0 NULL tsv; 0 orphan chunks). Table sizes (pg_total_relation_size, with TOAST and indexes): documents 139,264 bytes, chunks 58,736,640 bytes (56.0 MiB). Tests: 306 unit, 63 integration, 1 opt-in `edgar`.
+
 ## Blockers and questions
 - CI on GitHub: resolved. First run passed on 2026-12-13 (push to main); PR #1's run and the post-merge run on main passed on 2026-12-17.
 - OpenRouter free tier is 50 requests/day: check before Phase 4, whose planner bake-off spends requests. The Build Plan's decision point on the one-time $10 top-up is "before Phase 9".
 - Trace content policy: decide before Phase 5 what document and tool text Langfuse may store, since traces aren't the audit log (D-011).
 - LiteLLM mock-testing switch (D-009): turn it off before Phase 9.
 - Docker Desktop stale port forwards (D-005): handled by doctor and the recovery ladder.
-- P1.5 must add migration 0002 before inserting chunks: `chunks.section` nullable plus the new chunk columns (D-034).
+- P1.5 migration 0002: resolved (D-035).
+- Two-tenant layout (both firms get all 50 filings, or a split): open, decide in Phase 3 (D-037).
+- Search indexes: no GIN on `chunks.tsv` and no HNSW on `embedding` exist yet; Phase 2 adds both (migration 0001's note, D-035).
 
 ## Posts published
 -
