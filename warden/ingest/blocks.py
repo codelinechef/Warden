@@ -1,20 +1,19 @@
-"""Section-aware chunking of parsed 10-K filings (P1.4).
+"""From a parsed 10-K to sized pieces (P1.4): blocks, page furniture, sections, sizing.
 
-Input: the Docling JSON that P1.3 wrote for each filing in the manifest. Output (Part C):
-chunks ready for the `chunks` table, each with its text, BGE-M3 token count, ordinal and a
-deterministic key. No database writes (P1.5) and no embeddings (Phase 2).
+Input: the Docling JSON that P1.3 wrote for one filing. warden/ingest/chunk.py runs these
+steps, labels the sections (warden/ingest/labels.py) and writes the chunks.
 
-How a filing becomes chunks:
   1. read_blocks: walk the document's BODY in reading order and turn it into blocks:
      headings (the Item headings P1.3 promoted), text items and tables. Anything nested
      under a table (Docling keeps rich table cells as child items) or a picture (alt text,
      image file names) is skipped, because the table's own rows already hold that text.
   2. filter_footers (FOOTER_VERSION): remove page furniture by a fixed, measured rule, and
      record what was removed. Page numbers found this way become each block's `page`.
-  3. sections: cut the block list at every heading. A chunk never crosses a heading.
-  4. Inside a section, text is split into units no larger than the max (whole paragraphs,
-     else sentences) and packed greedily up to MAX_TOKENS; a table is its own chunk(s),
-     split between rows with the header row repeated.
+  3. join_continuations: rejoin a paragraph the filing split at a page break.
+  4. sections: cut the block list at every heading. A chunk never crosses a heading.
+  5. Inside a labelled run of blocks, text is split into units no larger than the max (whole
+     paragraphs, else sentences, else clauses) and packed greedily up to the max; a table is
+     its own chunk(s), split between rows with the header row repeated.
 
 SECURITY: filing text is data. It shapes chunk boundaries only through these fixed rules;
 it never chooses files, code paths or anything outside the chunk. No network, no model.
@@ -32,9 +31,8 @@ from warden.ingest.preclean import item_number
 from warden.ingest.tables import table_rows, to_markdown
 from warden.ingest.tokenizer import Bge3Tokenizer
 
-CHUNKER_VERSION = "chunker-v1"
 FOOTER_VERSION = "footer-v1"
-MAX_TOKENS = 512
+MAX_TOKENS = 512  # the default; the run uses config/chunking.toml
 TEXT_JOINER = "\n\n"
 
 # --- 1. blocks -------------------------------------------------------------------------------
@@ -154,6 +152,7 @@ class FooterRecord:
     by_kind: dict[str, int] = field(default_factory=dict)
     examples: list[str] = field(default_factory=list)
     page_markers: int = 0  # removed lines whose number was used as a page number
+    pages: set[int] = field(default_factory=set)  # the recovered page sequence
 
 
 def page_chain(values: list[tuple[int, int]]) -> set[int]:
@@ -205,6 +204,7 @@ def filter_footers(blocks: list[Block]) -> tuple[list[Block], FooterRecord]:
                 numbered.append((position, page))
     chain = page_chain(numbered)
     record = FooterRecord(page_markers=len(chain))
+    record.pages = {page for position, page in numbered if position in chain}
     kept: list[Block] = []
     pending: list[Block] = []  # kept blocks still waiting for the page number below them
     for position, block in enumerate(blocks):
@@ -226,6 +226,37 @@ def filter_footers(blocks: list[Block]) -> tuple[list[Block], FooterRecord]:
                 waiting.page = page
             pending = []
     return kept, record
+
+
+CONTINUES = re.compile(r"^[a-z]")  # a paragraph's next part starts mid-sentence
+ENDS_SENTENCE = re.compile(r"[.!?:;][\"')\]\u201d]*$")
+
+
+def join_continuations(blocks: list[Block]) -> tuple[list[Block], int]:
+    """Rejoin paragraphs that the filing split at a page break.
+
+    In the source HTML a paragraph running onto the next page is two paragraphs with the
+    page footer between them. Once the footer is removed, a text block that starts with a
+    lower-case letter right after a text block with no sentence-ending punctuation is the
+    rest of that paragraph: it is joined to it (with a space), so no chunk starts or ends
+    mid-sentence. Never across a heading or a table. Returns the blocks and the join count.
+    """
+    out: list[Block] = []
+    joined = 0
+    for block in blocks:
+        last = out[-1] if out else None
+        if (
+            last is not None
+            and last.kind == "text"
+            and block.kind == "text"
+            and CONTINUES.match(block.text)
+            and not ENDS_SENTENCE.search(last.text)
+        ):
+            out[-1] = Block("text", f"{last.text} {block.text}", page=last.page)
+            joined += 1
+            continue
+        out.append(block)
+    return out, joined
 
 
 # --- 3. sections -----------------------------------------------------------------------------
@@ -421,11 +452,11 @@ def pack(pieces: list[Piece], tok: Bge3Tokenizer, max_tokens: int) -> list[Piece
     return out
 
 
-def section_pieces(
-    section: Section, tok: Bge3Tokenizer, max_tokens: int = MAX_TOKENS
+def block_pieces(
+    blocks: list[Block], tok: Bge3Tokenizer, max_tokens: int = MAX_TOKENS
 ) -> list[Piece]:
     pieces: list[Piece] = []
-    for block in section.blocks:
+    for block in blocks:
         if block.kind == "table":
             pieces.extend(table_pieces(block, tok, max_tokens))
         else:
