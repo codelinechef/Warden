@@ -29,6 +29,7 @@ $Tasks = [ordered]@{
     parse              = "Parse the downloaded filings with Docling into data/parsed (cached; writes parse_report.json)"
     chunk              = "Chunk the parsed filings into data/chunks with section labels (cached, offline; writes chunk_report.json)"
     load               = "Load data/chunks into Postgres for tenant firm-a (add --tenant <slug>; reruns write nothing)"
+    "chunk-stats"      = "Write the Phase 1 chunk-statistics report from Postgres (read-only; add --tenant <slug>)"
     down               = "Stop the stack; data volumes are KEPT (docker compose down)"
     ps                 = "Show stack containers and health (docker compose ps)"
     logs               = "Show recent stack logs; extra args pass through, e.g. 'logs -f'"
@@ -130,6 +131,11 @@ switch ($Command) {
     "load" {
         $LoadArgs = if ($Rest) { $Rest } else { @("--tenant", "firm-a") }
         Invoke-Step "uv" (@("run", "python", "-m", "warden.ingest.load") + $LoadArgs)
+    }
+    # Read-only; cross-checks against chunk_report.json and writes nothing on a mismatch.
+    "chunk-stats" {
+        $StatsArgs = if ($Rest) { $Rest } else { @("--tenant", "firm-a") }
+        Invoke-Step "uv" (@("run", "python", "-m", "warden.ingest.stats") + $StatsArgs)
     }
     "down" { Invoke-Step "docker" @("compose", "down") }
     "ps" { Invoke-Step "docker" @("compose", "ps") }

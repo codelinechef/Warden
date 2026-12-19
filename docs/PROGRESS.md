@@ -7,7 +7,7 @@ Last updated: 2026-12-20
 | Stage | Phase | Weekend(s) | Status | Key result |
 | --- | --- | --- | --- | --- |
 | A. Foundation | 0. Setup | 12–13 Dec 2026 | Done | Full smoke 23/23 PASS: reader 0.157 s, planner 1.156 s, VRAM 6218/8151 MiB, Qwen 100% on GPU |
-| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | 50 filings downloaded and verified (248.3 MiB); 50/50 parsed with Docling, 48/50 with all key Item headings; 22,624 chunks (1-512 BGE-M3 tokens), 0 invented section labels; all 50 documents and 22,624 chunks in Postgres for tenant firm-a, counts equal to chunk_report.json, rerun writes 0 |
+| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | 50 filings downloaded and verified (248.3 MiB); 50/50 parsed with Docling, 48/50 with all key Item headings; 22,624 chunks (1-512 BGE-M3 tokens), 0 invented section labels; all 50 documents and 22,624 chunks in Postgres for tenant firm-a, counts equal to chunk_report.json, rerun writes 0; chunk-statistics report committed (89.5% of non-front-matter chunks labelled; done-when met) |
 | A. Foundation | 2. Retrieval (Gate 1) | 26 Dec – 4 Jan 2027 | Not started | |
 | B. Core system | 3. Answers and multi-tenant auth | 9–18 Jan | Not started | |
 | B. Core system | 4. Baseline agent and suites (Gate 2) | 23 Jan – 1 Feb | Not started | |
@@ -28,8 +28,10 @@ Done when: 50 filings ingested and a chunk-statistics report is in the repo (Bui
 - [x] P1.3 Parse filings with Docling: pre-clean, cached JSON, parse report (tutorial 11)
 - [x] P1.4 Structure-aware chunking by section, with metadata (tutorial 12)
 - [x] P1.5 Store documents and chunks in Postgres (tutorial 13)
-- [ ] P1.6 Chunk-statistics report (tutorial 14)
-- [ ] P1.7 Phase close: done-when check, PROGRESS and DECISIONS updates
+- [x] P1.6 Chunk-statistics report (tutorial 14): [docs/reports/phase1-chunk-statistics.md](reports/phase1-chunk-statistics.md), data in [evals/results/phase1-chunk-stats.json](../evals/results/phase1-chunk-stats.json)
+- [ ] P1.7 Phase close: done-when check, PROGRESS and DECISIONS updates (next)
+
+Phase 1 done-when is met: 50 filings ingested (in Postgres for tenant firm-a, cross-checked) and the chunk-statistics report is in the repo ([report](reports/phase1-chunk-statistics.md), [data](../evals/results/phase1-chunk-stats.json)). P1.7 closes the phase.
 
 ## Completed phases
 
@@ -63,6 +65,15 @@ P1.4 Chunking (2026-12-20, branch phase1/p1.4-chunking; report evals/datasets/co
 
 P1.5 Load into Postgres (2026-12-20, branch phase1/p1.5-store-chunks; migration 0002 at head on the dev database; tenant firm-a; chunker-v1):
 first run 50 written, 0 skipped, 0 rejected: 22,624 chunks, 6,654,077 tokens; wall 12.2 s, peak memory 85.3 MiB. Rerun: 0 written, 50 skipped, 2.1 s, 83.8 MiB; Postgres counters after two reruns still show only the first run's inserts (chunks 22,624, documents 50, tenants 1) and 0 updates, 0 deletes. `scripts/verify_load.py`: 7/7 checks equal chunk_report.json (50 documents, 22,624 chunks, 6,654,077 tokens; per section_source heading 14,235, page_xref 4,834, text_fallback 494, front_matter 773, unmapped 2,288; 0 of 50 filings differ in chunks, tokens or section_source counts; 0 NULL tsv; 0 orphan chunks). Table sizes (pg_total_relation_size, with TOAST and indexes): documents 139,264 bytes, chunks 58,736,640 bytes (56.0 MiB). Tests: 306 unit, 63 integration, 1 opt-in `edgar`.
+
+P1.6 Chunk statistics (2026-12-20, branch phase1/p1.6-chunk-stats; `uv run python -m warden.ingest.stats --tenant firm-a`; code commit 31149b4; report [docs/reports/phase1-chunk-statistics.md](reports/phase1-chunk-statistics.md)):
+computed from Postgres in one READ ONLY transaction, 10 of 10 cross-checks passed (manifest, chunk_report.json, parse_report.json); a second run was byte-identical (`git diff --stat` empty). 50 filings, 22,624 chunks, 6,654,077 tokens; prose 14,120 chunks / 4,336,742 tokens, tables 8,504 / 2,317,335. Tokens per chunk: min 1, p5 24, p25 131, median 318.0, p75 466, p95 505, p99 511, max 512 (mean 294.1); 6,698 chunks in the 449-512 bucket. Labelled share (heading + page_xref + text_fallback over non-front-matter chunks) 89.5% overall; XOM 23.2%, JPM 93.0%, every other ticker 100.0%. Context budget at the reader's num_ctx 8,192: top 10 x p95 = 5,050 tokens, 3,142 left for prompt, question and answer (BGE-M3 tokens, an estimate for Qwen3). 270 pointer chunks, 23 split sentences, 20 rows as text, 14 chunks start with a lower-case letter, 0 embedded. Tests: 341 unit, 66 integration, 1 opt-in `edgar`.
+
+## Phase 2 notes (carried from Phase 1)
+- Create the GIN index on `chunks.tsv` and the HNSW index on `chunks.embedding` (neither exists yet; see the report's "Where the corpus is weak").
+- After embedding or re-embedding the chunks, run `VACUUM ANALYZE chunks` so the planner's statistics and the visibility map match the new rows.
+- Filter companies by CIK resolved from `config/corpus.toml`, never by the free-text `documents.company` (D-040).
+- Weak spots to watch in the Recall@k tables: XOM's Financial Section (1,885 unmapped chunks over 5 years), JPM's 403 unmapped chunks, JNJ 2021-2022 Item 8 via text fallback, JPM Item 1C pages that also hold operational-risk text (D-039).
 
 ## Blockers and questions
 - CI on GitHub: resolved. First run passed on 2026-12-13 (push to main); PR #1's run and the post-merge run on main passed on 2026-12-17.

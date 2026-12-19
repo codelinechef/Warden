@@ -161,3 +161,64 @@ def make_corpus(root: Path, filings: int = 2) -> Corpus:
         report_file=root / "reports" / "load_report.json",
         entries=entries,
     )
+
+
+def write_reports(corpus: Corpus) -> dict[str, Path]:
+    """chunk_report.json, parse_report.json and corpus.toml that agree with the fixture's chunk
+    files, for warden.ingest.stats. Returns stats.main keyword arguments."""
+    from warden.ingest.chunk import token_stats
+
+    sources = ("heading", "page_xref", "text_fallback", "front_matter", "unmapped")
+    filings, all_counts = [], []
+    for entry in corpus.entries:
+        jsonl, _ = output_path(corpus.chunks_dir, entry)
+        lines = [json.loads(raw) for raw in jsonl.read_text(encoding="utf-8").splitlines()]
+        counts = [line["token_count"] for line in lines]
+        all_counts += counts
+        filings.append(
+            {
+                "accession_no": entry.accession_no,
+                "chunks": len(lines),
+                "tokens": sum(counts),
+                "by_source": {s: sum(x["section_source"] == s for x in lines) for s in sources},
+            }
+        )
+    by_source = {s: sum(f["by_source"][s] for f in filings) for s in sources}
+    chunk_report = {
+        "chunker_version": CHUNKER_VERSION,
+        "totals": {
+            "chunks": len(all_counts),
+            "tokens": sum(all_counts),
+            "by_source": by_source,
+            "token_stats": token_stats(all_counts).model_dump(),
+            "footers_removed": 0,
+            "continuations_joined": 0,
+        },
+        "filings": filings,
+    }
+    parse_report = {
+        "docling_version": "test",
+        "totals": {
+            "filings": len(corpus.entries),
+            "ok": len(corpus.entries),
+            "failed": 0,
+            "complete_key_items": len(corpus.entries),
+            "total_parse_seconds": 1.0,
+            "max_parse_seconds": 0.5,
+            "max_peak_mib": 10.0,
+            "missing_key_items": [],
+        },
+        "filings": [{"accession_no": e.accession_no, "status": "ok"} for e in corpus.entries],
+    }
+    paths = {
+        "chunk_report_file": corpus.root / "chunk_report.json",
+        "parse_report_file": corpus.root / "parse_report.json",
+        "corpus_file": corpus.root / "corpus.toml",
+        "load_report_file": corpus.report_file,
+    }
+    paths["chunk_report_file"].write_text(json.dumps(chunk_report), encoding="utf-8")
+    paths["parse_report_file"].write_text(json.dumps(parse_report), encoding="utf-8")
+    paths["corpus_file"].write_text(
+        f'[[company]]\nname = "EXAMPLE CORP"\nticker = "EXMP"\ncik = "{CIK}"\n', encoding="utf-8"
+    )
+    return paths
