@@ -1,0 +1,13 @@
+# Tenant allowlist (P1.5, D-037). The loader's --tenant flag must name a slug listed here;
+# anything else is refused before the database is touched. The slug comes ONLY from the CLI
+# flag, never from a filing, a chunk file or the manifest.
+#
+# slug: lowercase letters, digits and inner hyphens, 1-64 characters (the database checks
+#       the same pattern: tenants_slug_format).
+# name: display name. Synthetic tenants only: no real company names.
+#
+# Which filings each tenant gets when a second tenant arrives is a Phase 3 decision (D-037).
+
+[[tenant]]
+slug = "firm-a"
+name = "Firm A (synthetic tenant)"
