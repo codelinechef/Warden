@@ -1110,6 +1110,7 @@ dependencies = [
     { name = "httpx" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
+    { name = "pyyaml" },
     { name = "sqlalchemy" },
     { name = "tokenizers" },
 ]
@@ -1128,6 +1129,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pyyaml", specifier = "==6.0.4" },
     { name = "sqlalchemy", specifier = ">=2.1.10" },
     { name = "tokenizers", specifier = "==1.0.0" },
 ]
