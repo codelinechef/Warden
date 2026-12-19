@@ -606,7 +606,8 @@ class ParseLockedError(RuntimeError):
 @contextmanager
 def parse_lock(parsed_dir: Path = PARSED_DIR) -> Iterator[Path]:
     """Exclusive lock so two parse runs never write the same cache or report at once, and a
-    chunk run (P1.4, which holds the same lock) never reads files a parse is writing.
+    chunk run (P1.4) or load run (P1.5), which hold the same lock, never reads files a parse
+    or chunk run is writing.
 
     The lock is a file created with O_CREAT | O_EXCL (atomic on Windows and POSIX) holding
     the owner's PID; it is removed when the run ends, even on error. A crash can leave it
@@ -619,7 +620,7 @@ def parse_lock(parsed_dir: Path = PARSED_DIR) -> Iterator[Path]:
     except FileExistsError:
         owner = lock.read_text(encoding="utf-8").strip() or "unknown"
         raise ParseLockedError(
-            f"another parse or chunk run holds {lock} (pid {owner}). If none is running, a "
+            f"another parse, chunk or load run holds {lock} (pid {owner}). If none is running, a "
             "previous run crashed: delete that file and run again."
         ) from None
     with os.fdopen(fd, "w", encoding="utf-8") as fh:

@@ -1,8 +1,8 @@
 # Warden task runner for Linux/CI. Mirrors scripts/tasks.ps1 (use that on Windows).
-.PHONY: help sync lint format test test-integration up migrate download parse chunk down ps logs stats doctor smoke precommit ci-local check-env check-ollama
+.PHONY: help sync lint format test test-integration up migrate download parse chunk load down ps logs stats doctor smoke precommit ci-local check-env check-ollama
 
 help:
-	@echo "Available commands: sync lint format test test-integration up migrate download parse chunk down ps logs stats doctor smoke precommit ci-local"
+	@echo "Available commands: sync lint format test test-integration up migrate download parse chunk load down ps logs stats doctor smoke precommit ci-local"
 
 sync:
 	uv sync
@@ -61,6 +61,11 @@ parse:
 
 chunk:
 	uv run python -m warden.ingest.chunk
+
+# Load data/chunks into Postgres for one allowlisted tenant (config/tenants.toml). Needs migrate.
+TENANT ?= firm-a
+load:
+	uv run python -m warden.ingest.load --tenant $(TENANT)
 
 # Volumes are kept on purpose (no -v).
 down:
