@@ -119,7 +119,7 @@ auth → db         mcp_server → api services (never direct to tools)
 | ollama | host install | 11434 | Reached at `host.docker.internal` |
 
 ## 8. Architecture decisions (index)
-Recorded in `docs/DECISIONS.md` (D-001 to D-039 so far). Foundational: D-001 planner/reader split, D-002 production scope, D-003 extra scope, D-004 Postgres for everything. Ingestion: D-014 to D-025 (download, parse), D-026 to D-034 (chunking), D-035 to D-039 (loading into Postgres). Add one per significant choice (ADR style: context, decision, alternatives, consequences).
+Recorded in `docs/DECISIONS.md` (D-001 to D-040 so far). Foundational: D-001 planner/reader split, D-002 production scope, D-003 extra scope, D-004 Postgres for everything. Ingestion: D-014 to D-025 (download, parse), D-026 to D-034 (chunking), D-035 to D-039 (loading into Postgres), D-040 (chunk statistics). Add one per significant choice (ADR style: context, decision, alternatives, consequences).
 
 ## 9. Quality attributes → tactics
 | Attribute | Tactics |
