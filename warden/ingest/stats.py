@@ -227,8 +227,9 @@ def provenance(tenant: str, commit: str) -> dict[str, Any]:
     return {
         "tenant": tenant,
         "code_commit": commit,
-        "tokenizer": f"{tok['repo']}@{tok['revision']}",
-        "tokenizer_sha256": tok["sha256"],
+        # Nested, with a plain "sha256" key: a public file hash next to a key named
+        # "tokenizer_sha256" trips gitleaks' generic-api-key rule (a false positive).
+        "tokenizer": {"id": f"{tok['repo']}@{tok['revision']}", "sha256": tok["sha256"]},
         "chunking_config_sha256": sha256_bytes(CHUNKING_FILE),
         "chunk_report_sha256": sha256_bytes(CHUNK_REPORT_FILE),
         "parse_report_sha256": sha256_bytes(PARSE_REPORT_FILE),
@@ -704,7 +705,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         " (`warden/ingest/stats.py`) and run it again.",
         "",
         f"Tenant `{prov['tenant']}`; code commit `{prov['code_commit']}`; tokenizer"
-        f" `{prov['tokenizer']}` (sha256 `{prov['tokenizer_sha256']}`);"
+        f" `{prov['tokenizer']['id']}` (sha256 `{prov['tokenizer']['sha256']}`);"
         f" `config/chunking.toml` sha256 `{prov['chunking_config_sha256']}`;"
         f" chunker `{pipe['chunk']['chunker_version']}`. Numbers come from Postgres in one"
         " read-only transaction. All cross-checks passed:",

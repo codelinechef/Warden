@@ -268,6 +268,12 @@ def test_markdown_is_deterministic_and_says_it_is_generated(parts: tuple) -> Non
     assert render_markdown(stats.json.loads(json_a)) == text
 
 
+def test_provenance_names_the_pinned_tokenizer(parts: tuple) -> None:
+    tok = build(*parts)["provenance"]["tokenizer"]
+    assert tok["id"].startswith("BAAI/bge-m3@")
+    assert len(tok["sha256"]) == 64
+
+
 def test_json_has_sorted_keys_and_no_timestamps(parts: tuple) -> None:
     body = stats.render_outputs(build(*parts))[0].decode("utf-8")
     loaded = stats.json.loads(body)
