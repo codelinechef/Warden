@@ -1011,9 +1011,80 @@ gh pr checks <pr-number> --watch
 
 ---
 
-## 22. Daily use
+## 22. Phase 1, Task P1.4: chunking
 
-The thirteen commands you'll run most, in a typical session order.
+```powershell
+git fetch origin
+git rev-list --left-right --count main...origin/main
+git switch main
+git pull --ff-only
+git switch -c phase1/p1.4-chunking
+```
+**[reusable pattern]** Start the task from GitHub's main. Success: `0	9` before the pull (the P1.3 merge), `0	0` after it, then `Switched to a new branch`.
+
+```powershell
+uv add "tokenizers==1.0.0"
+```
+**[one-time]** The Rust tokenizer library, no torch or transformers (D-026). Success: `+ tokenizers==1.0.0` and `uv.lock` updated.
+
+```powershell
+.\scripts\tasks.ps1 chunk
+```
+**[reusable]** `uv run python -m warden.ingest.chunk` (Linux/CI: `make chunk`). The first run downloads BGE-M3's `tokenizer.json` (17,098,108 bytes) at the commit pinned in `config\tokenizer.toml` into `data\models\` and checks its sha256; after that it never touches the network. Chunks every parsed filing into `data\chunks\edgar\<cik>\<accession_no>.jsonl` plus a `.meta.json` sidecar and writes `evals\datasets\corpus\chunk_report.json`. Success on 2026-12-20 (run from an empty cache 72.6 s): `Filings: 50   Chunked now: 50   Cached (skipped): 0   Failed: 0`, `over max: 0`, `Without page: 0`, ten threshold trips (JPM Item 15, XOM Item 16) and two text fallbacks (JNJ 2021, 2022 Item 8). Second run (5.2 s): `Chunked now: 0   Cached (skipped): 50`. Exit code 1 if any filing failed, 2 if there's no manifest, the tokenizer can't be loaded, or a parse or chunk run holds the lock.
+
+If it says `... has sha256 <x>, expected <y>`: the tokenizer file on disk isn't the pinned one. Delete it (`Remove-Item data\models\BAAI--bge-m3 -Recurse`) and run `chunk` again online.
+
+```powershell
+Remove-Item -Recurse -Force data\chunks\edgar
+```
+**[only when needed]** Throws away the chunk cache (git-ignored task output) to force a full re-chunk, e.g. for timings. Not needed after a rule, tokenizer or config change: those are in the cache key.
+
+```powershell
+uv run python scripts/spot_check_chunks.py
+```
+**[reusable]** Prints, with a fixed seed: 10 JPM `page_xref` chunks with the stated page range and `inside=True/False`, 10 JNJ `text_fallback` chunks, 10 XOM `unmapped` chunks, 3 chunks from each of 5 filings, and every edge where a JPM `page_xref` label starts or stops. Success: every `inside=True`, and each edge falls on a section heading (e.g. `-> p133 [7A/page_xref] '| MARKET RISK MANAGEMENT |'`). Add `--seed 7` for another sample.
+
+```powershell
+Get-Content data\chunks\edgar\0000019617\<accession_no>.jsonl -TotalCount 1
+```
+**[reusable]** Look at one chunk record (JPM's CIK; accession numbers are in `evals\datasets\corpus\edgar_manifest.json`). Success: one JSON line with `section`, `section_source`, `section_evidence`, `page`, `token_count`, `chunk_key` and `text`.
+
+```powershell
+git status --short --ignored data/
+```
+**[reusable]** Success: `!! data/` (ignored), so chunks and the tokenizer file can't be committed.
+
+```powershell
+uv run pytest tests/test_tokenizer.py tests/test_tables.py tests/test_blocks.py tests/test_labels.py tests/test_chunk.py -q
+```
+**[reusable]** The 74 chunking tests: tokenizer pin and sha256, table alignment on a real AAPL table, footer filter, sizing, every labelling rule with its negative cases, cache and offline run. Success: `74 passed`.
+
+```powershell
+Start-Process "$env:LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe"
+.\scripts\tasks.ps1 up
+```
+**[reusable]** Docker Desktop here is a per-user install; start it, wait for the engine, then bring the stack up for the integration tests. Success: `All OK.` from doctor. Don't add `2>$null` or `2>&1` to these in Windows PowerShell 5.1: docker writes progress to stderr, and redirecting it turns that into an error.
+
+```powershell
+.\scripts\tasks.ps1 lint
+.\scripts\tasks.ps1 test
+uv run pytest -m integration
+.\scripts\tasks.ps1 precommit
+```
+**[reusable]** The finish line. Success here: lint clean, `260 passed`, `24 passed`, every hook `Passed`.
+
+```powershell
+git push -u origin phase1/p1.4-chunking
+gh pr create --base main --title "P1.4: section-aware chunking" --body-file <path-to-pr-body.md>
+gh pr checks <pr-number> --watch
+```
+**[reusable pattern]** Push the task branch, open its PR into main and wait for CI. Success: every check `pass`. You review and merge.
+
+---
+
+## 23. Daily use
+
+The fourteen commands you'll run most, in a typical session order.
 
 | # | Command | When |
 | --- | --- | --- |
@@ -1021,12 +1092,13 @@ The thirteen commands you'll run most, in a typical session order.
 | 2 | `./scripts/tasks.ps1 migrate` | After `up`, and after pulling new migrations: brings the database schema to the latest revision (safe to rerun) |
 | 3 | `./scripts/tasks.ps1 download` | After a fresh clone or when data/ was cleared: gets the corpus filings and verifies every file against the committed manifest (0 requests when nothing is missing) |
 | 4 | `./scripts/tasks.ps1 parse` | After `download`: parses new or changed filings into data/parsed (0 parsed when nothing changed); writes parse_report.json |
-| 5 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
-| 6 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
-| 7 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
-| 8 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
-| 9 | `uv sync` | After pulling or changing dependencies |
-| 10 | `./scripts/tasks.ps1 lint` | Before calling a task done |
-| 11 | `./scripts/tasks.ps1 test` | Before calling a task done |
-| 12 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
-| 13 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |
+| 5 | `./scripts/tasks.ps1 chunk` | After `parse`: chunks new or changed filings into data/chunks with section labels, offline (0 chunked when nothing changed); writes chunk_report.json |
+| 6 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
+| 7 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
+| 8 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
+| 9 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
+| 10 | `uv sync` | After pulling or changing dependencies |
+| 11 | `./scripts/tasks.ps1 lint` | Before calling a task done |
+| 12 | `./scripts/tasks.ps1 test` | Before calling a task done |
+| 13 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
+| 14 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |

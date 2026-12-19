@@ -33,7 +33,7 @@ Instructions for any AI coding agent working in this repo (Claude Code, Codex, C
 - Ollama is on the host (`host.docker.internal:11434`); 8 GB VRAM, one model loaded.
 - Never invent eval numbers. Results come from runners and go to `evals/results/`.
 - Python 3.12, type hints, Pydantic, ruff, pytest. New code ships with tests.
-- After each task: teach it (why this, how it works under the hood, why this way, changes, impact, trade-offs) and write the numbered tutorial in `tutorial/` as specified in `CLAUDE.md`. At phase end: propose PROGRESS and DECISIONS updates; write them only after approval.
+- After each task: teach it (why this, how it works under the hood, why this way, changes, impact, trade-offs) and write the numbered tutorial in `tutorial/` as specified in `CLAUDE.md`. Each task updates all affected docs (PROGRESS, DECISIONS, COMMANDS.md, tutorial/, system-design, architecture, AGENTS.md) in the same PR.
 
 ### Definition of done (any task)
 Tests pass, lint clean, no secrets, docs updated if behaviour changed, and the phase's "done when" check is either met or its gap is stated.
