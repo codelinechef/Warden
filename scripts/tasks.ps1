@@ -27,6 +27,7 @@ $Tasks = [ordered]@{
     migrate            = "Apply database migrations up to the latest (alembic upgrade head; needs 'up')"
     download           = "Download/verify the 10-K corpus from SEC EDGAR (needs EDGAR_USER_AGENT; add --refresh)"
     parse              = "Parse the downloaded filings with Docling into data/parsed (cached; writes parse_report.json)"
+    chunk              = "Chunk the parsed filings into data/chunks with section labels (cached, offline; writes chunk_report.json)"
     down               = "Stop the stack; data volumes are KEPT (docker compose down)"
     ps                 = "Show stack containers and health (docker compose ps)"
     logs               = "Show recent stack logs; extra args pass through, e.g. 'logs -f'"
@@ -122,6 +123,8 @@ switch ($Command) {
     "download" { Invoke-Step "uv" (@("run", "python", "-m", "warden.ingest.edgar", "download") + $Rest) }
     # One filing at a time in a child process with the network blocked; reruns parse nothing.
     "parse" { Invoke-Step "uv" @("run", "python", "-m", "warden.ingest.parse") }
+    # Downloads the pinned tokenizer once, then runs offline under the parse lock; reruns chunk nothing.
+    "chunk" { Invoke-Step "uv" @("run", "python", "-m", "warden.ingest.chunk") }
     "down" { Invoke-Step "docker" @("compose", "down") }
     "ps" { Invoke-Step "docker" @("compose", "ps") }
     "logs" { Invoke-Step "docker" (@("compose", "logs", "--tail", "100") + $Rest) }

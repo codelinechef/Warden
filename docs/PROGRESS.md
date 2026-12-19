@@ -2,12 +2,12 @@
 
 Current phase: 1. Ingestion
 Started: 2026-12-12 (target finish: 2027-03-21)
-Last updated: 2026-12-18
+Last updated: 2026-12-20
 
 | Stage | Phase | Weekend(s) | Status | Key result |
 | --- | --- | --- | --- | --- |
 | A. Foundation | 0. Setup | 12–13 Dec 2026 | Done | Full smoke 23/23 PASS: reader 0.157 s, planner 1.156 s, VRAM 6218/8151 MiB, Qwen 100% on GPU |
-| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | 50 filings downloaded and verified (248.3 MiB); 50/50 parsed with Docling, 48/50 with all key Item headings |
+| A. Foundation | 1. Ingestion | 19–20 Dec | In progress | 50 filings downloaded and verified (248.3 MiB); 50/50 parsed with Docling, 48/50 with all key Item headings; 22,624 chunks (1-512 BGE-M3 tokens), 0 invented section labels |
 | A. Foundation | 2. Retrieval (Gate 1) | 26 Dec – 4 Jan 2027 | Not started | |
 | B. Core system | 3. Answers and multi-tenant auth | 9–18 Jan | Not started | |
 | B. Core system | 4. Baseline agent and suites (Gate 2) | 23 Jan – 1 Feb | Not started | |
@@ -26,7 +26,7 @@ Done when: 50 filings ingested and a chunk-statistics report is in the repo (Bui
 - [x] P1.1 Core schema and Alembic migrations: tenants, documents, chunks (tutorial 09)
 - [x] P1.2 EDGAR downloader: 10 companies x 5 fiscal years, committed manifest (tutorial 10)
 - [x] P1.3 Parse filings with Docling: pre-clean, cached JSON, parse report (tutorial 11)
-- [ ] P1.4 Structure-aware chunking by section, with metadata (tutorial 12)
+- [x] P1.4 Structure-aware chunking by section, with metadata (tutorial 12)
 - [ ] P1.5 Store documents and chunks in Postgres (tutorial 13)
 - [ ] P1.6 Chunk-statistics report (tutorial 14)
 - [ ] P1.7 Phase close: done-when check, PROGRESS and DECISIONS updates
@@ -58,12 +58,16 @@ P1.2 EDGAR download (2026-12-17, branch phase1/p1.2-edgar-downloader; manifest e
 P1.3 Docling parse (2026-12-18, branch phase1/p1.3-docling-parsing; report evals/datasets/corpus/parse_report.json; docling-slim 2.159.1, preclean-v2):
 50 parsed, 0 failed; parse time 302.2 s total (CPU 290.1 s), worst 22.1 s (JPMorgan 2025); worst peak memory 1,000.8 MiB; 831,639,076 bytes of JSON (data/parsed 793.4 MiB on disk); whole run 509.1 s, one run kept awake on AC power. Second run: 0 parsed, 50 cached, 0.3 s. All key Items (1, 1A, 7, 7A, 8) as headings in 48/50; JNJ 2021 and 2022 miss Item 8. Tests: 186 unit, 24 integration, 1 opt-in `edgar`.
 
+P1.4 Chunking (2026-12-20, branch phase1/p1.4-chunking; report evals/datasets/corpus/chunk_report.json; chunker-v1, footer-v1, labels-v1, tables-v2; BGE-M3 tokenizer.json @ 5617a9f6, max 512 tokens, no overlap):
+50 chunked, 0 failed; 22,624 chunks, 6,654,077 tokens (per chunk min 1, median 318, p95 505, max 512; 0 over the max); every chunk has a page and a section_source. Labels: heading 14,235, page_xref 4,834 (JPM, 18 page ranges used, 0 rejected), text_fallback 494 (JNJ 2021-2022 Item 8), front_matter 773, unmapped 2,288 (JPM and XOM trailing sections, 10 threshold trips). 8,504 table chunks, 270 pointer chunks, 23 split sentences, 20 table rows as text; 9,766 footer lines removed, 1,414 page-split paragraphs rejoined. Full run from an empty cache 72.6 s, peak memory 915.0 MiB; rerun 0 chunked, 50 cached, 5.2 s. data/chunks 36.5 MiB. Tests: 260 unit, 24 integration, 1 opt-in `edgar`.
+
 ## Blockers and questions
 - CI on GitHub: resolved. First run passed on 2026-12-13 (push to main); PR #1's run and the post-merge run on main passed on 2026-12-17.
 - OpenRouter free tier is 50 requests/day: check before Phase 4, whose planner bake-off spends requests. The Build Plan's decision point on the one-time $10 top-up is "before Phase 9".
 - Trace content policy: decide before Phase 5 what document and tool text Langfuse may store, since traces aren't the audit log (D-011).
 - LiteLLM mock-testing switch (D-009): turn it off before Phase 9.
 - Docker Desktop stale port forwards (D-005): handled by doctor and the recovery ladder.
+- P1.5 must add migration 0002 before inserting chunks: `chunks.section` nullable plus the new chunk columns (D-034).
 
 ## Posts published
 -

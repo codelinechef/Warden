@@ -1,0 +1,16 @@
+# The tokenizer used to count chunk tokens (P1.4): BGE-M3's own, so chunk sizes are
+# measured with the same ruler the embedding model (Phase 2) will apply.
+#
+# Only tokenizer.json is downloaded, once, at a PINNED commit of the model repository, to
+# data/models/ (git-ignored). Its sha256 is checked on every load: a mismatch is an error.
+# To move to another revision, change `revision`, `sha256` and `size` together (the new
+# sha256 is the file's LFS oid, shown by the Hub API for that revision), then rerun `chunk`:
+# the revision is part of the chunk cache key, so every filing is chunked again.
+
+[tokenizer]
+repo = "BAAI/bge-m3"
+revision = "5617a9f61b028005a4858fdac845db406aefb181"  # main on 2026-12-18 (last change 2024-07-03)
+file = "tokenizer.json"
+sha256 = "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08"
+size = 17098108
+model_max_tokens = 8192  # BGE-M3's max_seq_length (sentence_bert_config.json)

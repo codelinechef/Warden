@@ -22,7 +22,7 @@ How Warden works at runtime: components, data, APIs, flows, failure handling and
 | Guard | Scores untrusted text for injection likelihood | Prompt Guard 2 (86M) | GPU |
 | Quarantined reader | Extracts structured values from untrusted text; no tools | Qwen 8B via Ollama | GPU (host) |
 | Retrieval | BM25 + dense search, RRF, rerank, RLS-filtered | Postgres + pgvector, BGE-M3, bge-reranker | Docker + GPU |
-| Ingestion | EDGAR fetch, Docling parse (HTML backend, CPU, no model), chunk, embed, index | Python worker | Docker + GPU (embedding only) |
+| Ingestion | EDGAR fetch, Docling parse (HTML backend, CPU, no model), chunk (BGE-M3 tokenizer only, offline), embed, index | Python worker | Docker + GPU (embedding only) |
 | Tools | `search_docs`, `read_doc`, `update_sheet`, `create_ticket`, `send_email` (sandbox) | Python | Docker |
 | Approvals | Pause run, notify, resume on decision, expire → deny | LangGraph `interrupt()` + Telegram | Docker |
 | MCP server | Exposes tools to MCP clients through auth + policy | MCP Python SDK | Docker |
@@ -39,7 +39,7 @@ How Warden works at runtime: components, data, APIs, flows, failure handling and
 | `memberships` | user_id, team_id | |
 | `documents` | id, tenant_id, company, cik, year, form, accession_no, source_url, sha256, ingested_at | One row per filing; unique per tenant by sha256 and by accession_no; year = calendar year of the 10-K's reportDate, a reportDate in 1–7 January counting as the previous year (D-014) |
 | `document_access` | document_id, team_id | Which teams can read which documents |
-| `chunks` | id, document_id, tenant_id, section, ordinal, text, tsv (tsvector), embedding vector(1024), token_count | HNSW index on embedding, GIN on tsv |
+| `chunks` | id, document_id, tenant_id, section, ordinal, text, tsv (tsvector), embedding vector(1024), token_count; from P1.5 (migration 0002): chunk_key, section_title, part, section_source, section_evidence, is_table, is_pointer, split_sentence, row_as_text, page | HNSW index on embedding, GIN on tsv; section nullable from 0002 (see 3.1) |
 | `runs` | id, user_id, tenant_id, request, plan_json, status, started_at, ended_at, agent_variant | status: planned, running, waiting_approval, done, failed |
 | `steps` | id, run_id, ordinal, tool, args_json, labels_json, status, error | |
 | `approvals` | id, run_id, step_id, summary, decision, decided_by, expires_at | Default on expiry: deny |
@@ -48,6 +48,41 @@ How Warden works at runtime: components, data, APIs, flows, failure handling and
 | `canaries` | id, token, document_id | Planted secrets for leak tests |
 
 **RLS:** each request sets `SET app.user_id` and `app.tenant_id`; policies on `documents`, `chunks`, `runs`, `audit_log` filter by tenant and team membership. The app connects as a non-owner role so RLS always applies.
+
+### 3.1 Chunk fields and section labelling (P1.4)
+`python -m warden.ingest.chunk` writes one JSON line per chunk to `data/chunks/edgar/<cik>/<accession_no>.jsonl`; P1.5 loads these into `chunks`. Migration 0001 has `section NOT NULL`, so P1.5 adds migration 0002 (D-034).
+
+| Field | Meaning |
+| --- | --- |
+| `chunk_key` | sha256 of (accession_no, ordinal, text): idempotent upserts (D-033) |
+| `ordinal` | 0, 1, 2, ... in reading order within the filing |
+| `section` | Item number ("7A"), or null for `front_matter` and `unmapped` |
+| `section_title` | The heading, fallback line or pointer heading behind the label |
+| `part` | "I".."IV" from the Item number (D-023); null when `section` is null |
+| `section_source` | `heading`, `text_fallback`, `page_xref`, `front_matter` or `unmapped` |
+| `section_evidence` | The heading or pointer text that justified the label (<= 200 chars); null for front_matter and unmapped |
+| `is_table` | A table, or part of one split between rows with the header repeated |
+| `is_pointer` | Part of an Item that only points elsewhere ("Reference is made to ...") |
+| `split_sentence`, `row_as_text` | Size fallbacks: one sentence or one table row over 512 tokens, cut |
+| `page` | 10-K page number, from the filing's own page footers |
+| `token_count` | BGE-M3 tokens, 1..512 (D-026, D-029) |
+
+Labelling flow (D-030, D-031); section labels are retrieval metadata, never a permission input:
+```mermaid
+flowchart TD
+    B[Blocks in reading order, footers removed] --> S[Cut at every Item heading]
+    S --> F{Before the first Item?}
+    F -->|yes| FM[front_matter, section null]
+    F -->|no| G{Key Item missing and exactly one<br/>plain 'Item n.' line in the gap?}
+    G -->|yes| TF[text_fallback from that line]
+    G -->|no| H[heading label]
+    TF --> O
+    H --> O{Oversized? >= 10x Item median<br/>AND >= 100,000 chars}
+    O -->|no| KEEP[keep the label]
+    O -->|yes| P{Block page inside a pointer stub's<br/>explicit range, both pages in the<br/>page sequence, start <= end?}
+    P -->|yes, narrowest range| PX[page_xref: that pointer's Item]
+    P -->|no| UM[unmapped, section null]
+```
 
 ## 4. API
 | Method | Path | Purpose |

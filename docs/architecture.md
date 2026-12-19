@@ -10,6 +10,7 @@ flowchart LR
     M[MCP client<br/>Claude Desktop, agents] -->|MCP| W
     W -->|plan request only| OR[OpenRouter<br/>free planner]
     W -->|filings download| SEC[SEC EDGAR]
+    W -->|one pinned tokenizer file| HF[Hugging Face Hub]
     W -->|approval prompts| TG[Telegram]
     W -->|traces, metrics| OBS[Langfuse / Grafana]
 ```
@@ -81,7 +82,8 @@ flowchart LR
 | Executor → Tools | Tool calls | Every call passes the policy engine |
 | API → Postgres | Queries | RLS with session user and tenant; app role is not table owner |
 | MCP client → API | Tool calls | Same auth and policy as the UI; tool descriptions fixed server-side |
-| SEC EDGAR → ingest worker | Filing bytes (untrusted) | Downloaded only from allowlisted hosts by URLs built from structured fields; verified by sha256 against the committed manifest; parsed as data in a network-blocked child process, by a parser our code chooses; nothing in a filing picks a URL, path, parser or step (D-015, D-019, D-024) |
+| SEC EDGAR → ingest worker | Filing bytes (untrusted) | Downloaded only from allowlisted hosts by URLs built from structured fields; verified by sha256 against the committed manifest; parsed as data in a network-blocked child process, by a parser our code chooses; chunked offline (network blocked for the whole run) by fixed, versioned rules; filing text shapes chunk boundaries and section labels only through those rules and never picks a URL, path, parser, rule or step (D-015, D-019, D-024, D-028, D-030) |
+| Hugging Face Hub → ingest worker | `tokenizer.json` of BAAI/bge-m3 (untrusted bytes) | Fetched once, only by `chunk`, from a URL built from `config/tokenizer.toml` (repo, pinned commit, file name); https only, one redirect, only to huggingface.co or *.hf.co; size and sha256 checked before writing and sha256 again on every load; a mismatch stops the run (D-026) |
 
 ## 5. Data-flow labels
 Every value carries `{source, trust, tenant}`.
@@ -116,7 +118,7 @@ auth → db         mcp_server → api services (never direct to tools)
 | ollama | host install | 11434 | Reached at `host.docker.internal` |
 
 ## 8. Architecture decisions (index)
-Recorded in `docs/DECISIONS.md`. Current: D-001 planner/reader split, D-002 production scope, D-003 extra scope, D-004 Postgres for everything. Add one per significant choice (ADR style: context, decision, alternatives, consequences).
+Recorded in `docs/DECISIONS.md` (D-001 to D-034 so far). Foundational: D-001 planner/reader split, D-002 production scope, D-003 extra scope, D-004 Postgres for everything. Ingestion: D-014 to D-025 (download, parse), D-026 to D-034 (chunking). Add one per significant choice (ADR style: context, decision, alternatives, consequences).
 
 ## 9. Quality attributes → tactics
 | Attribute | Tactics |

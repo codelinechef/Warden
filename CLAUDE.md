@@ -56,4 +56,4 @@ After each task is finished and working, write a tutorial in `tutorial/` at the 
 
   After each task, add to `COMMANDS.md` at the repo root (not docs/) every command you ran or asked me to run, under a new heading for that task (e.g. "Phase 0 · Task 2: Postgres"). Put new task sections ABOVE "Daily use", which always stays the last section. For each: the command in a code block, 1–2 lines on what it does and what success looks like. Mark one-time vs reusable. Never write secret values; use placeholders. Don't remove or rewrite earlier entries.
 - Tutorials are new files, so you can write them without asking. Don't commit them unless I ask.
-- At the end of a phase, propose updates to `docs/PROGRESS.md` and new entries for `docs/DECISIONS.md` (show them; don't write them until I say yes).
+- Each task updates all affected docs (PROGRESS, DECISIONS, COMMANDS.md, tutorial/, system-design, architecture, AGENTS.md) in the same PR. My PR review is the approval.

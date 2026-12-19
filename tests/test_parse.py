@@ -358,7 +358,7 @@ def test_a_second_concurrent_run_is_refused(tmp_path: Path) -> None:
     with parse_lock(tmp_path) as lock:
         assert lock.read_text(encoding="utf-8").isdigit()  # owner PID
         with (
-            pytest.raises(ParseLockedError, match="another parse run holds"),
+            pytest.raises(ParseLockedError, match="another parse or chunk run holds"),
             parse_lock(tmp_path),
         ):
             pass

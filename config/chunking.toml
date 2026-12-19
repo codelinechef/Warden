@@ -1,0 +1,52 @@
+# Chunking settings (P1.4). The sha256 of this file is part of the chunk cache key: change
+# anything here and the next `chunk` run re-chunks every filing.
+
+[chunking]
+# Largest chunk, in BGE-M3 tokens (D-029). Keeps 99.3% of the corpus's paragraphs whole;
+# ten retrieved chunks use at most 5,120 of the reader's 8,192-token budget.
+max_tokens = 512
+# No overlap (D-029): chunks end at paragraph or sentence ends, and overlapping text would
+# appear twice in the reader's top 10 and blur citations. Recorded here so it is explicit.
+overlap_tokens = 0
+
+[chunking.unmapped]
+# When is an Item section too large to trust its heading (D-031)? Integrated annual reports
+# (JPM, XOM) put MD&A and the financial statements after Item 15 or 16, so the nearest Item
+# heading above that text is the wrong label. A section is "oversized" when it is at least
+# `min_ratio` times the corpus median for its Item AND at least `min_chars` characters.
+# Both must hold: the ratio alone would trip on tiny Items (Item 4's median is 22 chars),
+# the size alone on legitimately long Items (Item 8). Measured on the 50 filings: the
+# trailing sections of JPM (51-55x) and XOM (119-145x) trip it; NVDA Item 15 (5.5-5.9x,
+# where NVDA files its statements) and XOM Item 2 (45-64K chars, reserves) do not.
+# Text in an oversized section is labelled only by the filing's own page cross-references
+# (labels.py, rule 3); the rest is `unmapped`.
+min_ratio = 10
+min_chars = 100_000
+
+[chunking.unmapped.median_chars]
+# Corpus median of each Item's section length, in characters of kept body text (after the
+# footer filter and the text fallback), measured on the 50 filings on 2026-12-19. Fixed
+# here rather than computed per run, so one filing's labels never depend on the others.
+"1" = 40006
+"1A" = 68105
+"1B" = 5
+"1C" = 3895
+"2" = 2236
+"3" = 241
+"4" = 22
+"5" = 3064
+"6" = 0
+"7" = 49973
+"7A" = 2519
+"8" = 119510
+"9" = 5
+"9A" = 3055
+"9B" = 330
+"9C" = 23
+"10" = 1727
+"11" = 223
+"12" = 394
+"13" = 195
+"14" = 219
+"15" = 21673
+"16" = 2639
