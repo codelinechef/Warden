@@ -3,15 +3,22 @@
 Values from .env are never printed: failures report key NAMES only.
 """
 
+import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import doctor  # scripts/doctor.py (pytest pythonpath)
 import httpx
 import psycopg
 import pytest
+from alembic.config import Config
+from psycopg import sql
+
+from warden.db.settings import build_url
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 PG_HOST = "127.0.0.1"
 PG_PORT = 5432
 LITELLM_URL = "http://127.0.0.1:4000"
@@ -39,6 +46,48 @@ def require_env(*keys: str) -> dict[str, str]:
     if missing:
         pytest.fail(f"missing or empty in .env: {', '.join(missing)}")
     return {k: env[k] for k in keys}
+
+
+def connect_db(env: dict[str, str], dbname: str, autocommit: bool = False) -> psycopg.Connection:
+    conninfo = psycopg.conninfo.make_conninfo(
+        host=PG_HOST,
+        port=PG_PORT,
+        user=env["POSTGRES_USER"],
+        password=env["POSTGRES_PASSWORD"],
+        dbname=dbname,
+        connect_timeout=5,
+    )
+    return psycopg.connect(conninfo, autocommit=autocommit)
+
+
+def alembic_config(env: dict[str, str], dbname: str) -> Config:
+    cfg = Config(str(ALEMBIC_INI))
+    settings = {**env, "POSTGRES_HOST": PG_HOST, "POSTGRES_PORT": str(PG_PORT)}
+    cfg.attributes["url"] = build_url(settings, database=dbname)
+    cfg.attributes["skip_logging_config"] = True  # leave pytest's logging alone
+    return cfg
+
+
+@contextmanager
+def throwaway_database() -> Iterator[tuple[dict[str, str], str]]:
+    """A fresh, EMPTY database (warden_test_<random>) with the `vector` extension, dropped at
+    the end even on failure. The real POSTGRES_DB is never migrated or written to."""
+    env = require_env("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")
+    dbname = f"warden_test_{uuid.uuid4().hex[:12]}"
+    assert dbname != env["POSTGRES_DB"]  # never the real database
+    with connect_db(env, env["POSTGRES_DB"], autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(dbname)))
+    try:
+        with connect_db(env, dbname, autocommit=True) as conn:
+            # The init script only ran for POSTGRES_DB; a new database needs the extension too.
+            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        yield env, dbname
+    finally:
+        with connect_db(env, env["POSTGRES_DB"], autocommit=True) as admin:
+            # FORCE (Postgres 13+) ends any session still connected, so the drop never hangs.
+            admin.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(dbname))
+            )
 
 
 @pytest.fixture
