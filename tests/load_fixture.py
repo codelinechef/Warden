@@ -215,7 +215,24 @@ def write_reports(corpus: Corpus) -> dict[str, Path]:
         "parse_report_file": corpus.root / "parse_report.json",
         "corpus_file": corpus.root / "corpus.toml",
         "load_report_file": corpus.report_file,
+        "first_load_file": corpus.root / "first_load.json",
+        "run_log_file": corpus.root / "reports" / "stats_run.json",
     }
+    first_load = {
+        "date": "2026-01-01",
+        "tenant": "firm-a",
+        "filings": len(corpus.entries),
+        "written": len(corpus.entries),
+        "skipped": 0,
+        "rejected": 0,
+        "chunks": len(all_counts),
+        "tokens": sum(all_counts),
+        "wall_seconds": 0.1,
+        "peak_rss_mib": 1.0,
+        "source": "test fixture",
+        "note": "written by tests/load_fixture.py",
+    }
+    paths["first_load_file"].write_text(json.dumps(first_load), encoding="utf-8")
     paths["chunk_report_file"].write_text(json.dumps(chunk_report), encoding="utf-8")
     paths["parse_report_file"].write_text(json.dumps(parse_report), encoding="utf-8")
     paths["corpus_file"].write_text(

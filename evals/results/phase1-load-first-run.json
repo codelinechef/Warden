@@ -1,0 +1,14 @@
+{
+ "chunks": 22624,
+ "date": "2026-12-20",
+ "filings": 50,
+ "note": "Transcribed from the first full load's printed summary (uv run python -m warden.ingest.load --tenant firm-a), as recorded in PROGRESS, tutorial 13 and COMMANDS.md section 23. That run's own data/reports/load_report.json was overwritten by later skip-only reruns. The code commit of that run was not recorded.",
+ "peak_rss_mib": 85.3,
+ "rejected": 0,
+ "skipped": 0,
+ "source": "docs/PROGRESS.md, P1.5 entry",
+ "tenant": "firm-a",
+ "tokens": 6654077,
+ "wall_seconds": 12.2,
+ "written": 50
+}

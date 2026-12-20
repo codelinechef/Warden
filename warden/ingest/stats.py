@@ -32,12 +32,13 @@ import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import URL
 
 from warden.db.settings import DatabaseSettingsError, database_url
@@ -69,6 +70,10 @@ CHUNKING_FILE = REPO / "config" / "chunking.toml"
 STATS_JSON = REPO / "evals" / "results" / "phase1-chunk-stats.json"
 STATS_MD = REPO / "docs" / "reports" / "phase1-chunk-statistics.md"
 COMMAND = "uv run python -m warden.ingest.stats --tenant {tenant}"
+# A committed record of the first full load, transcribed from its printed summary (PROGRESS P1.5).
+FIRST_LOAD_FILE = REPO / "evals" / "results" / "phase1-load-first-run.json"
+# Facts that change between runs (load reruns, autovacuum): git-ignored, never in the report.
+RUN_LOG_FILE = REPO / "data" / "reports" / "stats_run.json"
 CODE_PATHS = ("warden", "config", "evals/datasets/corpus")  # what the numbers depend on
 
 BUCKETS: tuple[tuple[int, int], ...] = (
@@ -95,6 +100,39 @@ ITEMS = (
     "9", "9A", "9B", "9C", "10", "11", "12", "13", "14", "15", "16",
 )  # fmt: skip
 PARTS = ("I", "II", "III", "IV")
+
+
+class FirstLoad(BaseModel):
+    """The first full load of a tenant, as recorded when it ran (a dated, sourced value)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    date: str
+    tenant: str
+    filings: int
+    written: int
+    skipped: int
+    rejected: int
+    chunks: int
+    tokens: int
+    wall_seconds: float
+    peak_rss_mib: float
+    source: str
+    note: str
+
+
+def read_first_load(path: Path) -> FirstLoad | None:
+    if not path.exists():
+        return None
+    return FirstLoad.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def load_run_kind(totals: Mapping[str, int]) -> str:
+    """Names a load run by what it did, so a skip-only rerun is never read as the load cost."""
+    if totals["written"] == 0:
+        return "rerun (nothing written)"
+    if totals["written"] == totals["filings"]:
+        return "full load"
+    return f"partial load ({totals['written']} of {totals['filings']} written)"
 
 
 class StatsMismatchError(RuntimeError):
@@ -524,20 +562,9 @@ def weak_section(
 def pipeline_section(
     parse_report: Mapping[str, Any],
     chunk_report: Mapping[str, Any],
-    load_report: Mapping[str, Any] | None,
-    snap: DatabaseSnapshot,
+    first_load: FirstLoad | None,
 ) -> dict[str, Any]:
     p, c = parse_report["totals"], chunk_report["totals"]
-    load = None
-    if load_report is not None:
-        t = load_report["totals"]
-        load = {
-            "written": t["written"],
-            "skipped": t["skipped"],
-            "rejected": t["rejected"],
-            "wall_seconds": load_report["wall_seconds"],
-            "peak_rss_mib": load_report["peak_rss_mib"],
-        }
     return {
         "parse": {
             "filings": p["filings"],
@@ -557,11 +584,12 @@ def pipeline_section(
             "timings_note": "chunk_report.json holds no timings by design (D-033): a rerun"
             " rewrites the same file. Measured runs are recorded in docs/PROGRESS.md.",
         },
-        "load_last_run": load,
-        "load_note": "From data/reports/load_report.json (git-ignored): the LAST load run,"
-        " which is a skip-only rerun when nothing changed. First-run timings are in"
-        " docs/PROGRESS.md.",
-        "database_bytes": {name: size for name, _, _, size in snap.tables},
+        "load_first_full_run": first_load.model_dump() if first_load else None,
+        "load_note": "The load cost is the first full load, recorded when it ran"
+        " (evals/results/phase1-load-first-run.json; source given in the row). Later load"
+        " runs and on-disk table sizes change from run to run (skip-only reruns, autovacuum),"
+        " so they are not in this report: each stats run writes them, with the time, to"
+        " data/reports/stats_run.json (git-ignored).",
     }
 
 
@@ -622,6 +650,41 @@ def cross_check(
     return passed
 
 
+def check_first_load(first: FirstLoad, snap: DatabaseSnapshot, tenant: str) -> str:
+    """The recorded first load must describe the data that is in the database now."""
+    name = "first full load record = database (tenant, filings, chunks, tokens)"
+    want = (tenant, len(snap.documents), len(snap.chunks), sum_tokens(snap.chunks))
+    got = (first.tenant, first.filings, first.chunks, first.tokens)
+    if got != want or first.written != first.filings:
+        raise StatsMismatchError(f"{name}: record {got}, database {want}")
+    return name
+
+
+def run_log(
+    snap: DatabaseSnapshot, tenant: str, load_report: Mapping[str, Any] | None, measured_at: str
+) -> dict[str, Any]:
+    """What changes between runs: kept out of the committed report, written git-ignored."""
+    last = None
+    if load_report is not None:
+        t = load_report["totals"]
+        last = {
+            "kind": load_run_kind(t),
+            "written": t["written"],
+            "skipped": t["skipped"],
+            "rejected": t["rejected"],
+            "wall_seconds": load_report["wall_seconds"],
+            "peak_rss_mib": load_report["peak_rss_mib"],
+        }
+    return {
+        "measured_at": measured_at,
+        "tenant": tenant,
+        "table_bytes": {name: size for name, _, _, size in snap.tables},
+        "table_bytes_note": "pg_total_relation_size (with TOAST and indexes)",
+        "last_load_run": last,
+        "last_load_run_source": "data/reports/load_report.json",
+    }
+
+
 # --- the report and its Markdown ---------------------------------------------------------------
 
 
@@ -634,13 +697,15 @@ def build_report(
     tickers: Mapping[str, str],
     chunk_report: Mapping[str, Any],
     parse_report: Mapping[str, Any],
-    load_report: Mapping[str, Any] | None,
+    first_load: FirstLoad | None,
     reader: Mapping[str, Any],
 ) -> dict[str, Any]:
     unknown = sorted({r.cik for r in snap.chunks} - set(tickers))
     if unknown:
         raise StatsMismatchError(f"CIKs not in config/corpus.toml: {unknown}")
     passed = cross_check(snap, manifest, chunk_report, parse_report)
+    if first_load is not None:
+        passed.append(check_first_load(first_load, snap, tenant))
     tokens = tokens_section(snap.chunks)
     all_tokens = tokens["distribution"]["all"]
     return {
@@ -660,7 +725,7 @@ def build_report(
         "labels": labels_section(snap.chunks, tickers),
         "flags": flags_section(snap.chunks, tickers),
         "context_budget": budget_section(reader, all_tokens["p95"], all_tokens["max"]),
-        "pipeline": pipeline_section(parse_report, chunk_report, load_report, snap),
+        "pipeline": pipeline_section(parse_report, chunk_report, first_load),
         "weak": weak_section(snap, tickers, parse_report),
     }
 
@@ -852,29 +917,26 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                 ("Footer lines removed (chunk_report.json)", pipe["chunk"]["footers_removed"]),
                 ("Page-split paragraphs rejoined", pipe["chunk"]["continuations_joined"]),
                 ("Chunking timings", pipe["chunk"]["timings_note"]),
-                *load_rows(pipe["load_last_run"]),
-                ("documents table on disk (bytes)", pipe["database_bytes"].get("documents")),
-                ("chunks table on disk (bytes)", pipe["database_bytes"].get("chunks")),
+                load_row(pipe["load_first_full_run"]),
             ],
         ),  # fmt: skip
         "",
-        f"{pipe['load_note']} Table sizes are `pg_total_relation_size` (with TOAST and indexes).",
+        pipe["load_note"],
         "",
         *weak_markdown(weak),
     ]
     return "\n".join(md) + "\n"
 
 
-def load_rows(load: Mapping[str, Any] | None) -> list[tuple[str, Any]]:
-    if load is None:
-        return [("Last load run", "no data/reports/load_report.json")]
-    return [
-        (
-            "Last load run (load_report.json)",
-            f"{load['written']} written, {load['skipped']} skipped, {load['rejected']} rejected;"
-            f" {fmt(load['wall_seconds'])} s, peak {fmt(load['peak_rss_mib'])} MiB",
-        )
-    ]
+def load_row(first: Mapping[str, Any] | None) -> tuple[str, str]:
+    if first is None:
+        return ("First full load", "not recorded (no evals/results/phase1-load-first-run.json)")
+    return (
+        f"First full load ({first['date']}; source: {first['source']})",
+        f"{first['written']} written, {first['skipped']} skipped, {first['rejected']} rejected;"
+        f" {first['chunks']:,} chunks, {first['tokens']:,} tokens;"
+        f" wall {fmt(first['wall_seconds'])} s, peak {fmt(first['peak_rss_mib'])} MiB",
+    )
 
 
 def weak_rows(rows: list[Mapping[str, Any]], with_op_risk: bool = False) -> list[str]:
@@ -965,6 +1027,8 @@ def main(
     chunk_report_file: Path = CHUNK_REPORT_FILE,
     parse_report_file: Path = PARSE_REPORT_FILE,
     load_report_file: Path = LOAD_REPORT_FILE,
+    first_load_file: Path = FIRST_LOAD_FILE,
+    run_log_file: Path = RUN_LOG_FILE,
     litellm_file: Path = LITELLM_FILE,
     json_file: Path = STATS_JSON,
     md_file: Path = STATS_MD,
@@ -986,6 +1050,7 @@ def main(
         chunk_report = read_json(chunk_report_file)
         parse_report = read_json(parse_report_file)
         load_report = read_json(load_report_file) if load_report_file.exists() else None
+        first_load = read_first_load(first_load_file)
         reader = reader_settings(litellm_file)
         commit = commit or code_commit()
         url = url or database_url()
@@ -1014,15 +1079,19 @@ def main(
             tickers=tickers,
             chunk_report=chunk_report,
             parse_report=parse_report,
-            load_report=load_report,
+            first_load=first_load,
             reader=reader,
         )
         json_bytes, md_bytes = render_outputs(report)
+        log = run_log(
+            snap, tenant.slug, load_report, datetime.now(UTC).isoformat(timespec="seconds")
+        )
     except (StatsMismatchError, KeyError, ValueError, TypeError) as exc:
         print(f"ERROR: nothing written: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     write_atomic(json_file, json_bytes)
     write_atomic(md_file, md_bytes)
+    write_atomic(run_log_file, dumps(log).encode("utf-8"))
     c = report["corpus"]
     print(
         f"{c['filings']} filings, {c['chunks']:,} chunks, {c['tokens']:,} tokens;"
@@ -1030,7 +1099,22 @@ def main(
         f"wrote {json_file.relative_to(REPO) if json_file.is_relative_to(REPO) else json_file}"
         f" and {md_file.relative_to(REPO) if md_file.is_relative_to(REPO) else md_file}"
     )
+    print(run_log_line(log))
     return 0
+
+
+def run_log_line(log: Mapping[str, Any]) -> str:
+    sizes = ", ".join(f"{name} {size:,} B" for name, size in sorted(log["table_bytes"].items()))
+    last = log["last_load_run"]
+    load = (
+        "none recorded"
+        if last is None
+        else (
+            f"{last['kind']}: {last['written']} written, {last['skipped']} skipped,"
+            f" {fmt(last['wall_seconds'])} s, peak {fmt(last['peak_rss_mib'])} MiB"
+        )
+    )
+    return f"not in the report (run log, git-ignored): tables {sizes}; last load run {load}"
 
 
 if __name__ == "__main__":

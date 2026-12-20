@@ -74,7 +74,11 @@ def test_stats_from_the_database(loaded: tuple[Corpus, dict[str, Path]], url: UR
     assert report["labels"]["overall"]["labelled_share"] == 0.75  # 6 of 8 non-front-matter
     assert report["weak"]["embedded_chunks"] == 0
     assert report["weak"]["tables"]["chunks"]["rls"] is False
-    assert len(report["cross_checks_passed"]) == 10
+    assert len(report["cross_checks_passed"]) == 11  # 10 + the first-load record
+    assert report["pipeline"]["load_first_full_run"]["chunks"] == 10
+    log = json.loads(reports["run_log_file"].read_text(encoding="utf-8"))
+    assert set(log["table_bytes"]) == {"chunks", "documents"}  # sizes live only in the run log
+    assert log["last_load_run"]["kind"] == "full load"
     assert "Do not edit by hand" in out_md.read_text(encoding="utf-8")
 
     first = (out_json.read_bytes(), out_md.read_bytes())
@@ -93,6 +97,7 @@ def test_mismatch_exits_non_zero_and_writes_nothing(
     assert code == 1
     assert not out_json.exists()
     assert not out_md.exists()
+    assert not reports["run_log_file"].exists()
 
 
 def test_the_read_only_transaction_rejects_a_write(url: URL) -> None:
