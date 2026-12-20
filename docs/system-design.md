@@ -109,6 +109,16 @@ flowchart TD
     N -->|no| J[JSONL outside the manifest: rejected<br/>report; exit 1 if anything was rejected]
 ```
 
+### 3.3 The whole pipeline and its statistics (P1.6, P1.7)
+`.\scripts\tasks.ps1 ingest` (`make ingest`) runs `download`, `parse`, `chunk`, `load --tenant firm-a` and `chunk-stats` in that order and stops at the first non-zero exit; every step is cached, so a rerun with nothing changed writes nothing but the (identical) report. `python -m warden.ingest.stats --tenant firm-a` (task `chunk-stats`) reads chunk metadata in one READ ONLY transaction, cross-checks it against the manifest, `chunk_report.json`, `parse_report.json` and the recorded first full load, and writes `evals/results/phase1-chunk-stats.json` plus `docs/reports/phase1-chunk-statistics.md` (rendered from the JSON), or nothing on any mismatch (exit 1). Facts that change between runs (the last load run, on-disk table sizes) go to the git-ignored `data/reports/stats_run.json` (D-040, D-041).
+
+```mermaid
+flowchart LR
+    E[EDGAR<br/>download] --> P[parse<br/>Docling HTML] --> C[chunk<br/>512 BGE-M3 tokens] --> L[load<br/>firm-a] --> S[chunk-stats<br/>read-only]
+    S --> R[committed report<br/>JSON + Markdown]
+    S --> G[run log<br/>git-ignored]
+```
+
 ## 4. API
 | Method | Path | Purpose |
 | --- | --- | --- |

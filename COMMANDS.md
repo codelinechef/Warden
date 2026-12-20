@@ -1186,9 +1186,69 @@ gh pr checks <pr-number> --watch
 
 ---
 
-## 25. Daily use
+## 25. Phase 1, Task P1.7: phase close
 
-The sixteen commands you'll run most, in a typical session order.
+```powershell
+git fetch origin
+gh pr view 6 --json state,mergedAt
+git rev-list --left-right --count main...origin/main
+git switch -c phase1/p1.7-phase-close
+.\scripts\tasks.ps1 doctor
+```
+**[reusable pattern]** Start from GitHub's main once the previous PR is merged, with Postgres up. Success: `"state":"MERGED"`, `0	0`, `Switched to a new branch`, `All OK.`
+
+```powershell
+uv run pytest tests/test_stats.py -q
+uv run pytest tests/integration/test_stats_live.py -m integration -q
+```
+**[reusable]** The report-fix tests: the first full load is a dated, sourced row and is checked against the database; a rerun is labelled `rerun (nothing written)`; table sizes and reruns stay out of the report and go to the run log. Success: `48 passed`, `3 passed`.
+
+```powershell
+.\scripts\tasks.ps1 ingest
+```
+**[reusable]** The whole Phase 1 pipeline for firm-a: `download`, `parse`, `chunk`, `load`, `chunk-stats`, in order, stopping at the first non-zero exit (Linux/CI: `make ingest`). Each step keeps its own checks and the parse lock. Success on 2026-12-20 with everything cached: exit 0 in 36.8 s, ending with `50 filings, 22,624 chunks, 6,654,077 tokens; 11 cross-checks passed` and a `not in the report (run log, git-ignored)` line with the table sizes and `last load run rerun (nothing written)`.
+
+```powershell
+$env:POSTGRES_PORT = "1"; .\scripts\tasks.ps1 ingest; Remove-Item Env:POSTGRES_PORT
+```
+**[one-time]** Shows the stop-at-first-failure rule: with Postgres unreachable, `load` fails and `chunk-stats` never runs. Success: `ingest stopped at 'load' (exit code 2)`. Don't add `2>&1` in Windows PowerShell 5.1: it turns the error line into an exception.
+
+```powershell
+git add evals/results/phase1-chunk-stats.json docs/reports/phase1-chunk-statistics.md
+.\scripts\tasks.ps1 chunk-stats
+git diff --stat -- evals/results/phase1-chunk-stats.json docs/reports/phase1-chunk-statistics.md
+```
+**[reusable]** Determinism check: stage the first run, run again, compare. Success: `git diff --stat` prints nothing.
+
+```powershell
+uv run pytest tests/integration/test_ingest_e2e_live.py -m corpus -s
+```
+**[reusable, opt-in]** End-to-end proof in a THROWAWAY database (`warden_test_<random>`, never the main one): migrate to head, load firm-a from the cached chunks, run chunk-stats, require JSON and Markdown byte-identical to the committed files, drop the database. Needs the local corpus under `data\` (CI doesn't have it, so it isn't marked `integration`). Success on 2026-12-20: `end-to-end (migrate + load + stats + drop) wall 8.9 s`, `1 passed`.
+
+```powershell
+"SELECT count(*) FROM pg_database WHERE datname LIKE 'warden_test_%';" | docker compose exec -T postgres sh -c 'psql -U $POSTGRES_USER -d postgres -tA'
+```
+**[reusable]** Confirms no throwaway test database was left behind (same pattern as section 19; the user name comes from the container's environment). Success: `0`.
+
+```powershell
+.\scripts\tasks.ps1 lint
+.\scripts\tasks.ps1 test
+uv run pytest -m integration
+.\scripts\tasks.ps1 precommit
+```
+**[reusable]** The finish line. Success here: lint clean, `354 passed`, `66 passed`, every hook `Passed`.
+
+```powershell
+git push -u origin phase1/p1.7-phase-close
+gh pr create --base main --title "P1.7: Phase 1 close" --body-file <path-to-pr-body.md>
+```
+**[reusable pattern]** Push the branch and open its PR into main. You review, merge and tag.
+
+---
+
+## 26. Daily use
+
+The seventeen commands you'll run most, in a typical session order.
 
 | # | Command | When |
 | --- | --- | --- |
@@ -1198,13 +1258,14 @@ The sixteen commands you'll run most, in a typical session order.
 | 4 | `./scripts/tasks.ps1 parse` | After `download`: parses new or changed filings into data/parsed (0 parsed when nothing changed); writes parse_report.json |
 | 5 | `./scripts/tasks.ps1 chunk` | After `parse`: chunks new or changed filings into data/chunks with section labels, offline (0 chunked when nothing changed); writes chunk_report.json |
 | 6 | `./scripts/tasks.ps1 load` | After `chunk` (and `migrate`): loads new or changed filings into Postgres for tenant firm-a, one transaction each (0 written when nothing changed); check with `uv run python scripts/verify_load.py` |
-| 7 | `./scripts/tasks.ps1 chunk-stats` | After `load`: regenerates the chunk-statistics report from Postgres (read-only, cross-checked); commit code first, then commit the two report files if they changed |
-| 8 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
-| 9 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
-| 10 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
-| 11 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
-| 12 | `uv sync` | After pulling or changing dependencies |
-| 13 | `./scripts/tasks.ps1 lint` | Before calling a task done |
-| 14 | `./scripts/tasks.ps1 test` | Before calling a task done |
-| 15 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
-| 16 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |
+| 7 | `./scripts/tasks.ps1 ingest` | Instead of rows 3-6 and 8 in one go: download, parse, chunk, load and chunk-stats for firm-a, stopping at the first failure; with nothing changed it writes nothing but an identical report |
+| 8 | `./scripts/tasks.ps1 chunk-stats` | After `load`: regenerates the chunk-statistics report from Postgres (read-only, cross-checked); commit code first, then commit the two report files if they changed |
+| 9 | `./scripts/tasks.ps1 doctor` | After sleep, a Docker restart or any "connection closed" error (`up` already runs it for you): tells a stale port forward from a real failure |
+| 10 | `ollama ps` | Check Qwen is loaded 100% on GPU (VRAM over time: Grafana GPU panel at 127.0.0.1:3002) |
+| 11 | `./scripts/tasks.ps1 smoke --local-only` | Prove the stack end to end for free: a reader call traced in Langfuse with tokens, latency and VRAM |
+| 12 | `./scripts/tasks.ps1 logs -f` | doctor says SERVICE PROBLEM: read the logs |
+| 13 | `uv sync` | After pulling or changing dependencies |
+| 14 | `./scripts/tasks.ps1 lint` | Before calling a task done |
+| 15 | `./scripts/tasks.ps1 test` | Before calling a task done |
+| 16 | `uv run pytest -m integration` | After changing anything in the stack (free; add `-m openrouter` runs only on purpose) |
+| 17 | `./scripts/tasks.ps1 down` | End of a session: stop the stack, keep the data |

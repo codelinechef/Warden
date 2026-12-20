@@ -90,6 +90,8 @@ def labelled_share(by_source: Mapping[str, int]) -> float | None:
 
 - **Gained:** one command regenerates the evidence; mismatches stop the run instead of producing a wrong report; the weak spots are measured, not remembered.
 - **Gave up:** the generator reads three report files and one git-ignored file (`data/reports/load_report.json`, used for the "last load run" row), so a machine without that file shows "no data/reports/load_report.json" there. Chunking timings aren't in any machine-readable report (D-033 keeps `chunk_report.json` timing-free), so the report points to PROGRESS instead. Table sizes can grow slightly after autovacuum creates the visibility map.
+
+> **Update (2026-12-20, P1.7):** the "last load run" row and the table sizes described here were removed from the report. It now shows the recorded first full load (12.2 s, 85.3 MiB) as an 11th cross-checked fact, and reruns and sizes go to the git-ignored `data/reports/stats_run.json` (D-041, tutorial 15). Expect `11 cross-checks passed`.
 - **When we'd choose differently:** for millions of chunks we'd aggregate in SQL (`percentile_disc`, `width_bucket`) rather than pull one row per chunk into Python; at 22,624 rows the Python version is simpler to test.
 
 ## 7. Impact
@@ -129,7 +131,7 @@ Phase 1's done-when is now met. Phase 2 starts with these numbers: Recall@10 for
 .\scripts\tasks.ps1 up
 .\scripts\tasks.ps1 chunk-stats
 ```
-Expect `50 filings, 22,624 chunks, 6,654,077 tokens; 10 cross-checks passed` and the two report files written.
+Expect `50 filings, 22,624 chunks, 6,654,077 tokens; 10 cross-checks passed` and the two report files written. Since P1.7 it says `11 cross-checks passed` (the first-load record is checked too).
 
 ```powershell
 git status --short
@@ -145,7 +147,7 @@ Expect `35 passed`.
 
 - **`ERROR: nothing written: StatsMismatchError: tokens = chunk_report: ...`.** The database and the chunk report disagree, usually because `chunk` ran after the last `load`. Run `.\scripts\tasks.ps1 load`, then `chunk-stats` again.
 - **`+dirty` in the code commit.** You have uncommitted changes in `warden\`, `config\` or `evals\datasets\corpus\`. Commit them first, then regenerate, so the report names a real commit.
-- **The report changes on every run.** Look for something time-dependent. The usual suspect is the "last load run" row after you ran `load` again; table sizes after autovacuum are the other.
+- **The report changes on every run.** Look for something time-dependent. The usual suspect is the "last load run" row after you ran `load` again; table sizes after autovacuum are the other. *(Since P1.7 neither is in the report; see D-041.)*
 - **`.\scripts\tasks.ps1 stats` shows container CPU.** That's `docker stats`, the older task. The report is `chunk-stats`.
 - **Editing the Markdown by hand.** The next run overwrites it. Change `render_markdown()` in `warden/ingest/stats.py` instead.
 
