@@ -30,6 +30,7 @@ $Tasks = [ordered]@{
     chunk              = "Chunk the parsed filings into data/chunks with section labels (cached, offline; writes chunk_report.json)"
     load               = "Load data/chunks into Postgres for tenant firm-a (add --tenant <slug>; reruns write nothing)"
     "chunk-stats"      = "Write the Phase 1 chunk-statistics report from Postgres (read-only; add --tenant <slug>)"
+    ingest             = "Whole Phase 1 pipeline for firm-a: download, parse, chunk, load, chunk-stats; stops at the first failure"
     down               = "Stop the stack; data volumes are KEPT (docker compose down)"
     ps                 = "Show stack containers and health (docker compose ps)"
     logs               = "Show recent stack logs; extra args pass through, e.g. 'logs -f'"
@@ -136,6 +137,18 @@ switch ($Command) {
     "chunk-stats" {
         $StatsArgs = if ($Rest) { $Rest } else { @("--tenant", "firm-a") }
         Invoke-Step "uv" (@("run", "python", "-m", "warden.ingest.stats") + $StatsArgs)
+    }
+    # No logic of its own: runs the five tasks above in order (each keeps its own checks and the
+    # parse lock) and stops at the first non-zero exit code.
+    "ingest" {
+        foreach ($Step in @("download", "parse", "chunk", "load", "chunk-stats")) {
+            Write-Host "== ingest: $Step ==" -ForegroundColor Cyan
+            & $PSCommandPath $Step
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "ingest stopped at '$Step' (exit code $LASTEXITCODE)" -ForegroundColor Red
+                exit $LASTEXITCODE
+            }
+        }
     }
     "down" { Invoke-Step "docker" @("compose", "down") }
     "ps" { Invoke-Step "docker" @("compose", "ps") }

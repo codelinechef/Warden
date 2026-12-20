@@ -57,10 +57,11 @@ pythonpath = ["scripts", "config"] # lets tests `import doctor` (scripts/doctor.
 #   pytest -m integration                  local stack only (free)
 #   pytest -m "integration or openrouter"  also spends OpenRouter free-tier requests
 #   pytest -m edgar                        one real request to SEC EDGAR
-addopts = "-ra --strict-markers -m 'not integration and not openrouter and not edgar'"
+addopts = "-ra --strict-markers -m 'not integration and not openrouter and not edgar and not corpus'"
 markers = [
     "integration: needs the running Docker stack (./scripts/tasks.ps1 up)",
     "openrouter: calls OpenRouter through LiteLLM; spends free-tier requests (50/day)",
     "edgar: real requests to SEC EDGAR (needs EDGAR_USER_AGENT in .env); excluded by default",
+    "corpus: needs the real cached corpus under data/ (end-to-end proof); excluded by default",
     "services(*names): Compose services a stack test needs; checked inside the network first",
 ]
