@@ -99,7 +99,7 @@ Everything runs locally as one Docker Compose stack on your RTX 5060 laptop, wit
 | Local model (your GPU) | Qwen 8B on Ollama | Quarantined reader and eval judge; private and untrusted text stays on your machine |
 | Model gateway | LiteLLM | One interface for Ollama and OpenRouter, with fallbacks, cost and latency logs |
 | Guard classifier | Llama Prompt Guard 2 (86M) on GPU | Cheap extra detection layer, measured on its own |
-| PDF parsing | Docling | Keeps headings, tables and reading order |
+| Document parsing | Docling (HTML backend: EDGAR serves 10-Ks as HTML, D-018) | Keeps headings, tables and reading order |
 | Database | PostgreSQL 16 + pgvector, Row-Level Security | Vectors, full-text search and permissions in one place |
 | Retrieval | BM25 (Postgres full-text) + dense embeddings, fused with RRF, then a cross-encoder reranker | Hybrid recall plus precise ordering |
 | Embeddings and reranker | BGE-M3, bge-reranker-v2-m3 (GPU) | Strong open models that fit beside Qwen |
@@ -383,7 +383,8 @@ warden/
     ci.yml                  # every push: lint, unit tests, small eval, promptfoo red-team
     eval.yml                # self-hosted GPU runner: full eval + regression gate
   warden/
-    ingest/                 # EDGAR download, Docling parsing, chunking
+    db/                     # Alembic migrations and database settings (Phase 1)
+    ingest/                 # EDGAR download, Docling parsing, chunking, loading, chunk statistics
     retrieval/              # embeddings, BM25, RRF fusion, reranker
     rag/                    # grounded answers, citations, abstention
     auth/                   # JWT login, tenants, teams, users, RLS policies, audit log
@@ -403,11 +404,14 @@ warden/
   bench/                    # GPU quantisation study and load benchmark
   monitoring/               # Prometheus config, Grafana dashboards, alert rules
   web/                      # Next.js demo UI and results page
-  docs/                     # architecture, decisions, write-ups
+  config/                   # trusted config: corpus, tenants, chunking, tokenizer, LiteLLM
+  scripts/                  # tasks.ps1 (Windows task runner), doctor, smoke, verify scripts
+  docs/                     # architecture, decisions, write-ups; docs/reports/ for generated reports
+  tutorial/                 # one numbered tutorial per task
   tests/                    # unit tests, run in CI
 ```
 
-Record each important choice in `docs/decisions/` as a short note (what you chose, the alternatives, why). These notes become your LinkedIn posts and interview answers.
+Record each important choice in `docs/DECISIONS.md` as a short entry (what you chose, the alternatives, why). These notes become your LinkedIn posts and interview answers.
 
 ## Showcase plan
 

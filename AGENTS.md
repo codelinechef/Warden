@@ -18,9 +18,12 @@ Instructions for any AI coding agent working in this repo (Claude Code, Codex, C
 | Start stack | `./scripts/tasks.ps1 up` |
 | Stop stack | `./scripts/tasks.ps1 down` |
 | Smoke test | `./scripts/tasks.ps1 smoke` |
+| Migrate database | `./scripts/tasks.ps1 migrate` |
+| Ingest (download, parse, chunk, load, chunk-stats) | `./scripts/tasks.ps1 ingest` |
+| Chunk-statistics report | `./scripts/tasks.ps1 chunk-stats` |
 | Lint | `./scripts/tasks.ps1 lint` (ruff) |
 | Tests | `./scripts/tasks.ps1 test` (pytest) |
-| Eval | `./scripts/tasks.ps1 eval -Suite <name> -Agent <baseline/hardened/warden>` |
+| Eval (planned, Phase 2+; not built yet) | `./scripts/tasks.ps1 eval -Suite <name> -Agent <baseline/hardened/warden>` |
 
 (Commands appear as phases add them; if one doesn't exist yet, don't invent it.)
 

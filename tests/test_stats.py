@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from load_fixture import TENANTS_TOML, make_entry
+from pydantic import ValidationError
 
 from warden.ingest import stats
 from warden.ingest.chunk import token_stats
@@ -234,6 +235,7 @@ def build(
     parse_report: dict,
     manifest: Manifest,
     tickers: dict[str, str] = TICKERS,
+    first_load: stats.FirstLoad | None = None,
 ) -> dict:
     return stats.build_report(
         snap,
@@ -243,9 +245,98 @@ def build(
         tickers=tickers,
         chunk_report=chunk_report,
         parse_report=parse_report,
-        load_report=None,
+        first_load=first_load,
         reader=READER,
     )
+
+
+def first_load(**changes: object) -> stats.FirstLoad:
+    record = {
+        "date": "2026-12-20",
+        "tenant": "firm-a",
+        "filings": 1,
+        "written": 1,
+        "skipped": 0,
+        "rejected": 0,
+        "chunks": 3,
+        "tokens": 822,
+        "wall_seconds": 12.2,
+        "peak_rss_mib": 85.3,
+        "source": "docs/PROGRESS.md, P1.5 entry",
+        "note": "n",
+    }
+    return stats.FirstLoad(**(record | changes))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("totals", "kind"),
+    [
+        ({"filings": 50, "written": 0}, "rerun (nothing written)"),
+        ({"filings": 50, "written": 50}, "full load"),
+        ({"filings": 50, "written": 3}, "partial load (3 of 50 written)"),
+    ],
+)
+def test_load_run_kind_never_calls_a_rerun_a_load(totals: dict, kind: str) -> None:
+    assert stats.load_run_kind(totals) == kind
+
+
+def test_first_full_load_is_reported_dated_and_sourced(parts: tuple) -> None:
+    report = build(*parts, first_load=first_load())
+    assert report["pipeline"]["load_first_full_run"]["wall_seconds"] == 12.2
+    assert "first full load record = database" in report["cross_checks_passed"][-1]
+    md = stats.render_markdown(report)
+    assert "First full load (2026-12-20; source: docs/PROGRESS.md, P1.5 entry)" in md
+    assert "wall 12.2 s, peak 85.3 MiB" in md
+
+
+def test_without_a_record_the_load_cost_is_omitted_and_says_so(parts: tuple) -> None:
+    md = stats.render_markdown(build(*parts))
+    assert "not recorded (no evals/results/phase1-load-first-run.json)" in md
+    assert "Last load run" not in md
+
+
+@pytest.mark.parametrize(
+    "change", [{"chunks": 4}, {"tokens": 1}, {"tenant": "firm-b"}, {"written": 0}]
+)
+def test_a_first_load_record_for_other_data_is_refused(parts: tuple, change: dict) -> None:
+    with pytest.raises(StatsMismatchError, match="first full load record"):
+        build(*parts, first_load=first_load(**change))
+
+
+def test_first_load_record_is_strict(tmp_path: Path) -> None:
+    path = tmp_path / "first.json"
+    path.write_text('{"date": "2026-12-20"}', encoding="utf-8")
+    with pytest.raises(ValidationError):
+        stats.read_first_load(path)
+    assert stats.read_first_load(tmp_path / "missing.json") is None
+
+
+def test_repo_first_load_record_matches_progress() -> None:
+    record = stats.read_first_load(stats.FIRST_LOAD_FILE)
+    assert record is not None
+    assert (record.date, record.wall_seconds, record.peak_rss_mib) == ("2026-12-20", 12.2, 85.3)
+    assert (record.chunks, record.tokens, record.written) == (22624, 6654077, 50)
+
+
+def test_table_sizes_and_reruns_stay_out_of_the_report(parts: tuple) -> None:
+    text = stats.dumps(build(*parts, first_load=first_load()))
+    assert "bytes" not in text  # snapshot sizes are 1000 and 100: neither may appear
+    assert '"1000"' not in text and ": 1000" not in text
+    assert "last_load_run" not in text
+
+
+def test_run_log_holds_sizes_and_labels_a_rerun(parts: tuple) -> None:
+    snap = parts[0]
+    load_report = {
+        "totals": {"filings": 50, "written": 0, "skipped": 50, "rejected": 0},
+        "wall_seconds": 2.2,
+        "peak_rss_mib": 85.7,
+    }
+    log = stats.run_log(snap, "firm-a", load_report, "2026-12-20T00:00:00+00:00")
+    assert log["table_bytes"] == {"chunks": 1000, "documents": 100}
+    assert log["last_load_run"]["kind"] == "rerun (nothing written)"
+    assert "rerun (nothing written): 0 written, 50 skipped" in stats.run_log_line(log)
+    assert stats.run_log(snap, "firm-a", None, "t")["last_load_run"] is None
 
 
 def test_report_numbers_from_a_hand_made_snapshot(parts: tuple) -> None:
