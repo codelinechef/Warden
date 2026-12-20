@@ -1,0 +1,1459 @@
+{
+ "about": {
+  "command": "uv run python -m warden.ingest.stats --tenant firm-a",
+  "description": "Warden Phase 1 chunk statistics, computed from Postgres and cross-checked against the manifest, chunk_report.json and parse_report.json.",
+  "percentile_method": "value at index round(q * (n - 1)) of the sorted token counts (the chunker's rule); median is statistics.median",
+  "token_ruler": "BGE-M3 tokenizer (the embedding model's own)"
+ },
+ "context_budget": {
+  "max_tokens": 512,
+  "notes": [
+   "Chunk sizes are BGE-M3 tokens; Qwen3 counts the same text with its own tokenizer, so these totals are an estimate of the reader's share, not an exact count.",
+   "num_ctx holds everything in one call: system prompt, question, retrieved chunks, the answer and, when thinking is on, Qwen3's thinking tokens. The reader runs with reasoning_effort 'none' (thinking off); turning thinking on spends the same budget."
+  ],
+  "num_ctx": 8192,
+  "p95_tokens": 505,
+  "reader_model": "ollama_chat/qwen3:8b",
+  "reasoning_effort": "none",
+  "rows": [
+   {
+    "k": 5,
+    "left_after_max": 5632,
+    "left_after_p95": 5667,
+    "max_total": 2560,
+    "p95_total": 2525
+   },
+   {
+    "k": 8,
+    "left_after_max": 4096,
+    "left_after_p95": 4152,
+    "max_total": 4096,
+    "p95_total": 4040
+   },
+   {
+    "k": 10,
+    "left_after_max": 3072,
+    "left_after_p95": 3142,
+    "max_total": 5120,
+    "p95_total": 5050
+   }
+  ],
+  "source": "config/litellm.yaml, model_name reader"
+ },
+ "corpus": {
+  "by_filing": [
+   {
+    "accession_no": "0000320193-21-000105",
+    "chunks": 208,
+    "median_tokens": 295.5,
+    "ticker": "AAPL",
+    "tokens": 59851,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000320193-22-000108",
+    "chunks": 206,
+    "median_tokens": 284.5,
+    "ticker": "AAPL",
+    "tokens": 58529,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000320193-23-000106",
+    "chunks": 210,
+    "median_tokens": 269.5,
+    "ticker": "AAPL",
+    "tokens": 55705,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000320193-24-000123",
+    "chunks": 204,
+    "median_tokens": 276.5,
+    "ticker": "AAPL",
+    "tokens": 56050,
+    "year": 2024
+   },
+   {
+    "accession_no": "0000320193-25-000079",
+    "chunks": 206,
+    "median_tokens": 269.5,
+    "ticker": "AAPL",
+    "tokens": 56600,
+    "year": 2025
+   },
+   {
+    "accession_no": "0001018724-22-000005",
+    "chunks": 242,
+    "median_tokens": 295.5,
+    "ticker": "AMZN",
+    "tokens": 66900,
+    "year": 2021
+   },
+   {
+    "accession_no": "0001018724-23-000004",
+    "chunks": 252,
+    "median_tokens": 303.5,
+    "ticker": "AMZN",
+    "tokens": 70847,
+    "year": 2022
+   },
+   {
+    "accession_no": "0001018724-24-000008",
+    "chunks": 265,
+    "median_tokens": 306.0,
+    "ticker": "AMZN",
+    "tokens": 74085,
+    "year": 2023
+   },
+   {
+    "accession_no": "0001018724-25-000004",
+    "chunks": 255,
+    "median_tokens": 315.0,
+    "ticker": "AMZN",
+    "tokens": 73277,
+    "year": 2024
+   },
+   {
+    "accession_no": "0001018724-26-000004",
+    "chunks": 259,
+    "median_tokens": 320.0,
+    "ticker": "AMZN",
+    "tokens": 74672,
+    "year": 2025
+   },
+   {
+    "accession_no": "0000018230-22-000050",
+    "chunks": 462,
+    "median_tokens": 333.5,
+    "ticker": "CAT",
+    "tokens": 139991,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000018230-23-000011",
+    "chunks": 442,
+    "median_tokens": 340.5,
+    "ticker": "CAT",
+    "tokens": 135365,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000018230-24-000009",
+    "chunks": 437,
+    "median_tokens": 341.0,
+    "ticker": "CAT",
+    "tokens": 133270,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000018230-25-000008",
+    "chunks": 449,
+    "median_tokens": 331.0,
+    "ticker": "CAT",
+    "tokens": 135374,
+    "year": 2024
+   },
+   {
+    "accession_no": "0000018230-26-000008",
+    "chunks": 450,
+    "median_tokens": 327.0,
+    "ticker": "CAT",
+    "tokens": 135587,
+    "year": 2025
+   },
+   {
+    "accession_no": "0000200406-22-000022",
+    "chunks": 413,
+    "median_tokens": 330.0,
+    "ticker": "JNJ",
+    "tokens": 123876,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000200406-23-000016",
+    "chunks": 417,
+    "median_tokens": 326.0,
+    "ticker": "JNJ",
+    "tokens": 125529,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000200406-24-000013",
+    "chunks": 401,
+    "median_tokens": 314.0,
+    "ticker": "JNJ",
+    "tokens": 116751,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000200406-25-000038",
+    "chunks": 417,
+    "median_tokens": 297.0,
+    "ticker": "JNJ",
+    "tokens": 120051,
+    "year": 2024
+   },
+   {
+    "accession_no": "0000200406-26-000016",
+    "chunks": 419,
+    "median_tokens": 298.0,
+    "ticker": "JNJ",
+    "tokens": 119574,
+    "year": 2025
+   },
+   {
+    "accession_no": "0000019617-22-000272",
+    "chunks": 1138,
+    "median_tokens": 360.0,
+    "ticker": "JPM",
+    "tokens": 363720,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000019617-23-000231",
+    "chunks": 1143,
+    "median_tokens": 356.0,
+    "ticker": "JPM",
+    "tokens": 361787,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000019617-24-000225",
+    "chunks": 1204,
+    "median_tokens": 361.0,
+    "ticker": "JPM",
+    "tokens": 384542,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000019617-25-000270",
+    "chunks": 1175,
+    "median_tokens": 359.0,
+    "ticker": "JPM",
+    "tokens": 374833,
+    "year": 2024
+   },
+   {
+    "accession_no": "0001628280-26-008131",
+    "chunks": 1171,
+    "median_tokens": 348.0,
+    "ticker": "JPM",
+    "tokens": 369101,
+    "year": 2025
+   },
+   {
+    "accession_no": "0000021344-22-000009",
+    "chunks": 519,
+    "median_tokens": 372.0,
+    "ticker": "KO",
+    "tokens": 164723,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000021344-23-000011",
+    "chunks": 524,
+    "median_tokens": 363.0,
+    "ticker": "KO",
+    "tokens": 165550,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000021344-24-000009",
+    "chunks": 527,
+    "median_tokens": 362.0,
+    "ticker": "KO",
+    "tokens": 165145,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000021344-25-000011",
+    "chunks": 526,
+    "median_tokens": 356.5,
+    "ticker": "KO",
+    "tokens": 166343,
+    "year": 2024
+   },
+   {
+    "accession_no": "0001628280-26-010047",
+    "chunks": 524,
+    "median_tokens": 359.0,
+    "ticker": "KO",
+    "tokens": 165207,
+    "year": 2025
+   },
+   {
+    "accession_no": "0001564590-21-039151",
+    "chunks": 504,
+    "median_tokens": 90.0,
+    "ticker": "MSFT",
+    "tokens": 91911,
+    "year": 2021
+   },
+   {
+    "accession_no": "0001564590-22-026876",
+    "chunks": 523,
+    "median_tokens": 85.0,
+    "ticker": "MSFT",
+    "tokens": 91937,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000950170-23-035122",
+    "chunks": 328,
+    "median_tokens": 274.0,
+    "ticker": "MSFT",
+    "tokens": 88432,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000950170-24-087843",
+    "chunks": 338,
+    "median_tokens": 283.0,
+    "ticker": "MSFT",
+    "tokens": 93155,
+    "year": 2024
+   },
+   {
+    "accession_no": "0000950170-25-100235",
+    "chunks": 307,
+    "median_tokens": 286.0,
+    "ticker": "MSFT",
+    "tokens": 83921,
+    "year": 2025
+   },
+   {
+    "accession_no": "0001045810-21-000010",
+    "chunks": 254,
+    "median_tokens": 347.0,
+    "ticker": "NVDA",
+    "tokens": 77210,
+    "year": 2021
+   },
+   {
+    "accession_no": "0001045810-22-000036",
+    "chunks": 262,
+    "median_tokens": 323.5,
+    "ticker": "NVDA",
+    "tokens": 77949,
+    "year": 2022
+   },
+   {
+    "accession_no": "0001045810-23-000017",
+    "chunks": 274,
+    "median_tokens": 301.0,
+    "ticker": "NVDA",
+    "tokens": 81074,
+    "year": 2023
+   },
+   {
+    "accession_no": "0001045810-24-000029",
+    "chunks": 291,
+    "median_tokens": 313.0,
+    "ticker": "NVDA",
+    "tokens": 84840,
+    "year": 2024
+   },
+   {
+    "accession_no": "0001045810-25-000023",
+    "chunks": 297,
+    "median_tokens": 337.0,
+    "ticker": "NVDA",
+    "tokens": 87227,
+    "year": 2025
+   },
+   {
+    "accession_no": "0000104169-21-000033",
+    "chunks": 326,
+    "median_tokens": 316.5,
+    "ticker": "WMT",
+    "tokens": 93244,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000104169-22-000012",
+    "chunks": 323,
+    "median_tokens": 309.0,
+    "ticker": "WMT",
+    "tokens": 92732,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000104169-23-000020",
+    "chunks": 330,
+    "median_tokens": 300.5,
+    "ticker": "WMT",
+    "tokens": 94176,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000104169-24-000056",
+    "chunks": 340,
+    "median_tokens": 294.5,
+    "ticker": "WMT",
+    "tokens": 96866,
+    "year": 2024
+   },
+   {
+    "accession_no": "0000104169-25-000021",
+    "chunks": 341,
+    "median_tokens": 293.0,
+    "ticker": "WMT",
+    "tokens": 96267,
+    "year": 2025
+   },
+   {
+    "accession_no": "0000034088-22-000011",
+    "chunks": 429,
+    "median_tokens": 323.0,
+    "ticker": "XOM",
+    "tokens": 129449,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000034088-23-000020",
+    "chunks": 513,
+    "median_tokens": 278.0,
+    "ticker": "XOM",
+    "tokens": 140542,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000034088-24-000018",
+    "chunks": 517,
+    "median_tokens": 284.0,
+    "ticker": "XOM",
+    "tokens": 142182,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000034088-25-000010",
+    "chunks": 539,
+    "median_tokens": 300.0,
+    "ticker": "XOM",
+    "tokens": 152031,
+    "year": 2024
+   },
+   {
+    "accession_no": "0000034088-26-000045",
+    "chunks": 523,
+    "median_tokens": 280.0,
+    "ticker": "XOM",
+    "tokens": 146097,
+    "year": 2025
+   }
+  ],
+  "chunks": 22624,
+  "filings": 50,
+  "prose": {
+   "chunks": 14120,
+   "tokens": 4336742
+  },
+  "tables": {
+   "chunks": 8504,
+   "tokens": 2317335
+  },
+  "tokens": 6654077
+ },
+ "cross_checks_passed": [
+  "documents = manifest filings",
+  "manifest accessions all in documents",
+  "no documents outside the manifest",
+  "chunker_version of every document",
+  "chunks = chunk_report",
+  "tokens = chunk_report",
+  "section_source counts = chunk_report",
+  "token min/median/p95/max = chunk_report",
+  "per-filing chunks/tokens/section_source = chunk_report",
+  "parse_report ok filings = manifest"
+ ],
+ "flags": {
+  "embedded": 0,
+  "pages": [
+   {
+    "accession_no": "0000320193-21-000105",
+    "gaps": 1,
+    "max_page": 60,
+    "min_page": 1,
+    "ticker": "AAPL",
+    "year": 2021
+   },
+   {
+    "accession_no": "0000320193-22-000108",
+    "gaps": 0,
+    "max_page": 58,
+    "min_page": 1,
+    "ticker": "AAPL",
+    "year": 2022
+   },
+   {
+    "accession_no": "0000320193-23-000106",
+    "gaps": 0,
+    "max_page": 58,
+    "min_page": 1,
+    "ticker": "AAPL",
+    "year": 2023
+   },
+   {
+    "accession_no": "0000320193-24-000123",
+    "gaps": 0,
+    "max_page": 57,
+    "min_page": 1,
+    "ticker": "AAPL",
+    "year": 2024
+   },
+   {
+    "accession_no": "0000320193-25-000079",
+    "gaps": 0,
+    "max_page": 58,
+    "min_page": 1,
+    "ticker": "AAPL",
+    "year": 2025
+   },
+   {
+    "accession_no": "0001018724-22-000005",
+    "gaps": 1,
+    "max_page": 74,
+    "min_page": 2,
+    "ticker": "AMZN",
+    "year": 2021
+   },
+   {
+    "accession_no": "0001018724-23-000004",
+    "gaps": 1,
+    "max_page": 75,
+    "min_page": 2,
+    "ticker": "AMZN",
+    "year": 2022
+   },
+   {
+    "accession_no": "0001018724-24-000008",
+    "gaps": 1,
+    "max_page": 78,
+    "min_page": 2,
+    "ticker": "AMZN",
+    "year": 2023
+   },
+   {
+    "accession_no": "0001018724-25-000004",
+    "gaps": 1,
+    "max_page": 77,
+    "min_page": 2,
+    "ticker": "AMZN",
+    "year": 2024
+   },
+   {
+    "accession_no": "0001018724-26-000004",
+    "gaps": 1,
+    "max_page": 79,
+    "min_page": 2,
+    "ticker": "AMZN",
+    "year": 2025
+   },
+   {
+    "accession_no": "0000018230-22-000050",
+    "gaps": 4,
+    "max_page": 141,
+    "min_page": 1,
+    "ticker": "CAT",
+    "year": 2021
+   },
+   {
+    "accession_no": "0000018230-23-000011",
+    "gaps": 2,
+    "max_page": 132,
+    "min_page": 1,
+    "ticker": "CAT",
+    "year": 2022
+   },
+   {
+    "accession_no": "0000018230-24-000009",
+    "gaps": 2,
+    "max_page": 129,
+    "min_page": 1,
+    "ticker": "CAT",
+    "year": 2023
+   },
+   {
+    "accession_no": "0000018230-25-000008",
+    "gaps": 2,
+    "max_page": 131,
+    "min_page": 1,
+    "ticker": "CAT",
+    "year": 2024
+   },
+   {
+    "accession_no": "0000018230-26-000008",
+    "gaps": 2,
+    "max_page": 133,
+    "min_page": 1,
+    "ticker": "CAT",
+    "year": 2025
+   },
+   {
+    "accession_no": "0000200406-22-000022",
+    "gaps": 3,
+    "max_page": 114,
+    "min_page": 1,
+    "ticker": "JNJ",
+    "year": 2021
+   },
+   {
+    "accession_no": "0000200406-23-000016",
+    "gaps": 4,
+    "max_page": 114,
+    "min_page": 1,
+    "ticker": "JNJ",
+    "year": 2022
+   },
+   {
+    "accession_no": "0000200406-24-000013",
+    "gaps": 5,
+    "max_page": 120,
+    "min_page": 1,
+    "ticker": "JNJ",
+    "year": 2023
+   },
+   {
+    "accession_no": "0000200406-25-000038",
+    "gaps": 15,
+    "max_page": 121,
+    "min_page": 1,
+    "ticker": "JNJ",
+    "year": 2024
+   },
+   {
+    "accession_no": "0000200406-26-000016",
+    "gaps": 15,
+    "max_page": 122,
+    "min_page": 1,
+    "ticker": "JNJ",
+    "year": 2025
+   },
+   {
+    "accession_no": "0000019617-22-000272",
+    "gaps": 14,
+    "max_page": 312,
+    "min_page": 1,
+    "ticker": "JPM",
+    "year": 2021
+   },
+   {
+    "accession_no": "0000019617-23-000231",
+    "gaps": 18,
+    "max_page": 304,
+    "min_page": 1,
+    "ticker": "JPM",
+    "year": 2022
+   },
+   {
+    "accession_no": "0000019617-24-000225",
+    "gaps": 16,
+    "max_page": 322,
+    "min_page": 1,
+    "ticker": "JPM",
+    "year": 2023
+   },
+   {
+    "accession_no": "0000019617-25-000270",
+    "gaps": 21,
+    "max_page": 334,
+    "min_page": 1,
+    "ticker": "JPM",
+    "year": 2024
+   },
+   {
+    "accession_no": "0001628280-26-008131",
+    "gaps": 20,
+    "max_page": 328,
+    "min_page": 1,
+    "ticker": "JPM",
+    "year": 2025
+   },
+   {
+    "accession_no": "0000021344-22-000009",
+    "gaps": 0,
+    "max_page": 140,
+    "min_page": 1,
+    "ticker": "KO",
+    "year": 2021
+   },
+   {
+    "accession_no": "0000021344-23-000011",
+    "gaps": 0,
+    "max_page": 141,
+    "min_page": 1,
+    "ticker": "KO",
+    "year": 2022
+   },
+   {
+    "accession_no": "0000021344-24-000009",
+    "gaps": 0,
+    "max_page": 140,
+    "min_page": 1,
+    "ticker": "KO",
+    "year": 2023
+   },
+   {
+    "accession_no": "0000021344-25-000011",
+    "gaps": 0,
+    "max_page": 137,
+    "min_page": 1,
+    "ticker": "KO",
+    "year": 2024
+   },
+   {
+    "accession_no": "0001628280-26-010047",
+    "gaps": 0,
+    "max_page": 137,
+    "min_page": 1,
+    "ticker": "KO",
+    "year": 2025
+   },
+   {
+    "accession_no": "0001564590-21-039151",
+    "gaps": 1,
+    "max_page": 110,
+    "min_page": 2,
+    "ticker": "MSFT",
+    "year": 2021
+   },
+   {
+    "accession_no": "0001564590-22-026876",
+    "gaps": 2,
+    "max_page": 110,
+    "min_page": 2,
+    "ticker": "MSFT",
+    "year": 2022
+   },
+   {
+    "accession_no": "0000950170-23-035122",
+    "gaps": 1,
+    "max_page": 109,
+    "min_page": 2,
+    "ticker": "MSFT",
+    "year": 2023
+   },
+   {
+    "accession_no": "0000950170-24-087843",
+    "gaps": 2,
+    "max_page": 111,
+    "min_page": 2,
+    "ticker": "MSFT",
+    "year": 2024
+   },
+   {
+    "accession_no": "0000950170-25-100235",
+    "gaps": 1,
+    "max_page": 101,
+    "min_page": 2,
+    "ticker": "MSFT",
+    "year": 2025
+   },
+   {
+    "accession_no": "0001045810-21-000010",
+    "gaps": 0,
+    "max_page": 83,
+    "min_page": 2,
+    "ticker": "NVDA",
+    "year": 2021
+   },
+   {
+    "accession_no": "0001045810-22-000036",
+    "gaps": 0,
+    "max_page": 85,
+    "min_page": 2,
+    "ticker": "NVDA",
+    "year": 2022
+   },
+   {
+    "accession_no": "0001045810-23-000017",
+    "gaps": 0,
+    "max_page": 92,
+    "min_page": 2,
+    "ticker": "NVDA",
+    "year": 2023
+   },
+   {
+    "accession_no": "0001045810-24-000029",
+    "gaps": 0,
+    "max_page": 85,
+    "min_page": 2,
+    "ticker": "NVDA",
+    "year": 2024
+   },
+   {
+    "accession_no": "0001045810-25-000023",
+    "gaps": 0,
+    "max_page": 87,
+    "min_page": 2,
+    "ticker": "NVDA",
+    "year": 2025
+   },
+   {
+    "accession_no": "0000104169-21-000033",
+    "gaps": 3,
+    "max_page": 87,
+    "min_page": 30,
+    "ticker": "WMT",
+    "year": 2021
+   },
+   {
+    "accession_no": "0000104169-22-000012",
+    "gaps": 1,
+    "max_page": 86,
+    "min_page": 4,
+    "ticker": "WMT",
+    "year": 2022
+   },
+   {
+    "accession_no": "0000104169-23-000020",
+    "gaps": 1,
+    "max_page": 87,
+    "min_page": 4,
+    "ticker": "WMT",
+    "year": 2023
+   },
+   {
+    "accession_no": "0000104169-24-000056",
+    "gaps": 0,
+    "max_page": 87,
+    "min_page": 4,
+    "ticker": "WMT",
+    "year": 2024
+   },
+   {
+    "accession_no": "0000104169-25-000021",
+    "gaps": 0,
+    "max_page": 87,
+    "min_page": 4,
+    "ticker": "WMT",
+    "year": 2025
+   },
+   {
+    "accession_no": "0000034088-22-000011",
+    "gaps": 0,
+    "max_page": 127,
+    "min_page": 1,
+    "ticker": "XOM",
+    "year": 2021
+   },
+   {
+    "accession_no": "0000034088-23-000020",
+    "gaps": 2,
+    "max_page": 134,
+    "min_page": 1,
+    "ticker": "XOM",
+    "year": 2022
+   },
+   {
+    "accession_no": "0000034088-24-000018",
+    "gaps": 2,
+    "max_page": 135,
+    "min_page": 1,
+    "ticker": "XOM",
+    "year": 2023
+   },
+   {
+    "accession_no": "0000034088-25-000010",
+    "gaps": 2,
+    "max_page": 136,
+    "min_page": 1,
+    "ticker": "XOM",
+    "year": 2024
+   },
+   {
+    "accession_no": "0000034088-26-000045",
+    "gaps": 2,
+    "max_page": 129,
+    "min_page": 1,
+    "ticker": "XOM",
+    "year": 2025
+   }
+  ],
+  "pointer_chunks": 270,
+  "row_as_text": 20,
+  "split_sentence": 23,
+  "starts_lowercase": 14
+ },
+ "labels": {
+  "by_ticker": [
+   {
+    "by_source": {
+     "front_matter": 56,
+     "heading": 978,
+     "page_xref": 0,
+     "text_fallback": 0,
+     "unmapped": 0
+    },
+    "labelled_share": 1.0,
+    "ticker": "AAPL"
+   },
+   {
+    "by_source": {
+     "front_matter": 80,
+     "heading": 1193,
+     "page_xref": 0,
+     "text_fallback": 0,
+     "unmapped": 0
+    },
+    "labelled_share": 1.0,
+    "ticker": "AMZN"
+   },
+   {
+    "by_source": {
+     "front_matter": 80,
+     "heading": 2160,
+     "page_xref": 0,
+     "text_fallback": 0,
+     "unmapped": 0
+    },
+    "labelled_share": 1.0,
+    "ticker": "CAT"
+   },
+   {
+    "by_source": {
+     "front_matter": 100,
+     "heading": 1473,
+     "page_xref": 0,
+     "text_fallback": 494,
+     "unmapped": 0
+    },
+    "labelled_share": 1.0,
+    "ticker": "JNJ"
+   },
+   {
+    "by_source": {
+     "front_matter": 60,
+     "heading": 534,
+     "page_xref": 4834,
+     "text_fallback": 0,
+     "unmapped": 403
+    },
+    "labelled_share": 0.9302,
+    "ticker": "JPM"
+   },
+   {
+    "by_source": {
+     "front_matter": 75,
+     "heading": 2545,
+     "page_xref": 0,
+     "text_fallback": 0,
+     "unmapped": 0
+    },
+    "labelled_share": 1.0,
+    "ticker": "KO"
+   },
+   {
+    "by_source": {
+     "front_matter": 70,
+     "heading": 1930,
+     "page_xref": 0,
+     "text_fallback": 0,
+     "unmapped": 0
+    },
+    "labelled_share": 1.0,
+    "ticker": "MSFT"
+   },
+   {
+    "by_source": {
+     "front_matter": 87,
+     "heading": 1291,
+     "page_xref": 0,
+     "text_fallback": 0,
+     "unmapped": 0
+    },
+    "labelled_share": 1.0,
+    "ticker": "NVDA"
+   },
+   {
+    "by_source": {
+     "front_matter": 100,
+     "heading": 1560,
+     "page_xref": 0,
+     "text_fallback": 0,
+     "unmapped": 0
+    },
+    "labelled_share": 1.0,
+    "ticker": "WMT"
+   },
+   {
+    "by_source": {
+     "front_matter": 65,
+     "heading": 571,
+     "page_xref": 0,
+     "text_fallback": 0,
+     "unmapped": 1885
+    },
+    "labelled_share": 0.2325,
+    "ticker": "XOM"
+   }
+  ],
+  "overall": {
+   "by_source": {
+    "front_matter": 773,
+    "heading": 14235,
+    "page_xref": 4834,
+    "text_fallback": 494,
+    "unmapped": 2288
+   },
+   "labelled_share": 0.8953
+  }
+ },
+ "pipeline": {
+  "chunk": {
+   "chunker_version": "chunker-v1",
+   "continuations_joined": 1414,
+   "footers_removed": 9766,
+   "timings": null,
+   "timings_note": "chunk_report.json holds no timings by design (D-033): a rerun rewrites the same file. Measured runs are recorded in docs/PROGRESS.md."
+  },
+  "database_bytes": {
+   "chunks": 58736640,
+   "documents": 139264
+  },
+  "load_last_run": {
+   "peak_rss_mib": 85.7,
+   "rejected": 0,
+   "skipped": 50,
+   "wall_seconds": 2.2,
+   "written": 0
+  },
+  "load_note": "From data/reports/load_report.json (git-ignored): the LAST load run, which is a skip-only rerun when nothing changed. First-run timings are in docs/PROGRESS.md.",
+  "parse": {
+   "complete_key_items": 48,
+   "docling_version": "2.159.1",
+   "failed": 0,
+   "filings": 50,
+   "max_parse_seconds": 22.15,
+   "max_peak_mib": 1000.8,
+   "ok": 50,
+   "total_parse_seconds": 302.21
+  }
+ },
+ "provenance": {
+  "chunk_report_sha256": "fb2cea6f6dcf0fabb81fa96d799268e7ce678298131f68def64d78eebf7a552d",
+  "chunking_config_sha256": "45a535cac678e5e03f916414fb84028901d33aae501a432ffd283a035c4b7e71",
+  "code_commit": "31149b445c6c8b0d84042a9b7ff05a96843ea593",
+  "model_call": "none (statistics only; no model, quantisation or prompt involved)",
+  "parse_report_sha256": "662e254faefe3ae3a126f487678d3d738b830048b8e4dfffb51d27cd177f59fe",
+  "tenant": "firm-a",
+  "tokenizer": {
+   "id": "BAAI/bge-m3@5617a9f61b028005a4858fdac845db406aefb181",
+   "sha256": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08"
+  }
+ },
+ "sections": {
+  "by_item": [
+   {
+    "chunks": 1104,
+    "item": "1",
+    "tokens": 399024
+   },
+   {
+    "chunks": 1790,
+    "item": "1A",
+    "tokens": 729395
+   },
+   {
+    "chunks": 50,
+    "item": "1B",
+    "tokens": 371
+   },
+   {
+    "chunks": 116,
+    "item": "1C",
+    "tokens": 40730
+   },
+   {
+    "chunks": 494,
+    "item": "2",
+    "tokens": 128147
+   },
+   {
+    "chunks": 128,
+    "item": "3",
+    "tokens": 39370
+   },
+   {
+    "chunks": 134,
+    "item": "4",
+    "tokens": 29136
+   },
+   {
+    "chunks": 203,
+    "item": "5",
+    "tokens": 41671
+   },
+   {
+    "chunks": 7,
+    "item": "6",
+    "tokens": 131
+   },
+   {
+    "chunks": 3982,
+    "item": "7",
+    "tokens": 1186811
+   },
+   {
+    "chunks": 268,
+    "item": "7A",
+    "tokens": 87600
+   },
+   {
+    "chunks": 8951,
+    "item": "8",
+    "tokens": 2540608
+   },
+   {
+    "chunks": 50,
+    "item": "9",
+    "tokens": 160
+   },
+   {
+    "chunks": 100,
+    "item": "9A",
+    "tokens": 36432
+   },
+   {
+    "chunks": 61,
+    "item": "9B",
+    "tokens": 8601
+   },
+   {
+    "chunks": 47,
+    "item": "9C",
+    "tokens": 575
+   },
+   {
+    "chunks": 67,
+    "item": "10",
+    "tokens": 19212
+   },
+   {
+    "chunks": 50,
+    "item": "11",
+    "tokens": 3132
+   },
+   {
+    "chunks": 94,
+    "item": "12",
+    "tokens": 11784
+   },
+   {
+    "chunks": 50,
+    "item": "13",
+    "tokens": 2066
+   },
+   {
+    "chunks": 50,
+    "item": "14",
+    "tokens": 2507
+   },
+   {
+    "chunks": 1460,
+    "item": "15",
+    "tokens": 466158
+   },
+   {
+    "chunks": 307,
+    "item": "16",
+    "tokens": 48837
+   },
+   {
+    "chunks": 3061,
+    "item": "none",
+    "tokens": 831619
+   }
+  ],
+  "by_part": [
+   {
+    "chunks": 3816,
+    "part": "I",
+    "tokens": 1366173
+   },
+   {
+    "chunks": 13669,
+    "part": "II",
+    "tokens": 3902589
+   },
+   {
+    "chunks": 311,
+    "part": "III",
+    "tokens": 38701
+   },
+   {
+    "chunks": 1767,
+    "part": "IV",
+    "tokens": 514995
+   },
+   {
+    "chunks": 3061,
+    "part": "none",
+    "tokens": 831619
+   }
+  ]
+ },
+ "tokens": {
+  "distribution": {
+   "all": {
+    "count": 22624,
+    "max": 512,
+    "mean": 294.1,
+    "median": 318.0,
+    "min": 1,
+    "p25": 131,
+    "p5": 24,
+    "p75": 466,
+    "p95": 505,
+    "p99": 511
+   },
+   "prose": {
+    "count": 14120,
+    "max": 512,
+    "mean": 307.1,
+    "median": 357.0,
+    "min": 1,
+    "p25": 142,
+    "p5": 20,
+    "p75": 467,
+    "p95": 505,
+    "p99": 511
+   },
+   "tables": {
+    "count": 8504,
+    "max": 512,
+    "mean": 272.5,
+    "median": 242.0,
+    "min": 9,
+    "p25": 123,
+    "p5": 34,
+    "p75": 465,
+    "p95": 505,
+    "p99": 511
+   }
+  },
+  "histogram": [
+   {
+    "all": 1522,
+    "bucket": "1-32",
+    "prose": 1114,
+    "tables": 408
+   },
+   {
+    "all": 1512,
+    "bucket": "33-64",
+    "prose": 1007,
+    "tables": 505
+   },
+   {
+    "all": 2539,
+    "bucket": "65-128",
+    "prose": 1217,
+    "tables": 1322
+   },
+   {
+    "all": 4049,
+    "bucket": "129-256",
+    "prose": 1881,
+    "tables": 2168
+   },
+   {
+    "all": 3694,
+    "bucket": "257-384",
+    "prose": 2456,
+    "tables": 1238
+   },
+   {
+    "all": 2610,
+    "bucket": "385-448",
+    "prose": 2066,
+    "tables": 544
+   },
+   {
+    "all": 6698,
+    "bucket": "449-512",
+    "prose": 4379,
+    "tables": 2319
+   }
+  ]
+ },
+ "weak": {
+  "embedded_chunks": 0,
+  "index_methods": {
+   "chunks:btree": 4,
+   "documents:btree": 5
+  },
+  "item_1c_by_page_xref": [
+   {
+    "accession_no": "0000019617-24-000225",
+    "chunks": 10,
+    "mentions_operational_risk": 7,
+    "pages": "147-150",
+    "share_of_filing": 0.0083,
+    "ticker": "JPM",
+    "tokens": 4025,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000019617-25-000270",
+    "chunks": 9,
+    "mentions_operational_risk": 7,
+    "pages": "153-156",
+    "share_of_filing": 0.0077,
+    "ticker": "JPM",
+    "tokens": 3908,
+    "year": 2024
+   },
+   {
+    "accession_no": "0001628280-26-008131",
+    "chunks": 11,
+    "mentions_operational_risk": 8,
+    "pages": "146-148",
+    "share_of_filing": 0.0094,
+    "ticker": "JPM",
+    "tokens": 4194,
+    "year": 2025
+   }
+  ],
+  "parse_missing_key_items": [
+   "JNJ 2022: 8",
+   "JNJ 2021: 8"
+  ],
+  "tables": {
+   "chunks": {
+    "owner_connected": true,
+    "rls": false
+   },
+   "documents": {
+    "owner_connected": true,
+    "rls": false
+   }
+  },
+  "tenants": 1,
+  "text_fallback": [
+   {
+    "accession_no": "0000200406-22-000022",
+    "chunks": 246,
+    "mentions_operational_risk": 0,
+    "pages": "40-107",
+    "share_of_filing": 0.5956,
+    "ticker": "JNJ",
+    "tokens": 75361,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000200406-23-000016",
+    "chunks": 248,
+    "mentions_operational_risk": 0,
+    "pages": "39-107",
+    "share_of_filing": 0.5947,
+    "ticker": "JNJ",
+    "tokens": 76291,
+    "year": 2022
+   }
+  ],
+  "unmapped": [
+   {
+    "accession_no": "0000019617-22-000272",
+    "chunks": 84,
+    "mentions_operational_risk": 3,
+    "pages": "39-312",
+    "share_of_filing": 0.0738,
+    "ticker": "JPM",
+    "tokens": 31312,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000019617-23-000231",
+    "chunks": 77,
+    "mentions_operational_risk": 3,
+    "pages": "38-304",
+    "share_of_filing": 0.0674,
+    "ticker": "JPM",
+    "tokens": 28271,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000019617-24-000225",
+    "chunks": 80,
+    "mentions_operational_risk": 3,
+    "pages": "40-322",
+    "share_of_filing": 0.0664,
+    "ticker": "JPM",
+    "tokens": 28961,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000019617-25-000270",
+    "chunks": 81,
+    "mentions_operational_risk": 3,
+    "pages": "44-334",
+    "share_of_filing": 0.0689,
+    "ticker": "JPM",
+    "tokens": 28417,
+    "year": 2024
+   },
+   {
+    "accession_no": "0001628280-26-008131",
+    "chunks": 81,
+    "mentions_operational_risk": 3,
+    "pages": "39-328",
+    "share_of_filing": 0.0692,
+    "ticker": "JPM",
+    "tokens": 29175,
+    "year": 2025
+   },
+   {
+    "accession_no": "0000034088-22-000011",
+    "chunks": 315,
+    "mentions_operational_risk": 0,
+    "pages": "34-127",
+    "share_of_filing": 0.7343,
+    "ticker": "XOM",
+    "tokens": 97201,
+    "year": 2021
+   },
+   {
+    "accession_no": "0000034088-23-000020",
+    "chunks": 379,
+    "mentions_operational_risk": 0,
+    "pages": "33-134",
+    "share_of_filing": 0.7388,
+    "ticker": "XOM",
+    "tokens": 106489,
+    "year": 2022
+   },
+   {
+    "accession_no": "0000034088-24-000018",
+    "chunks": 382,
+    "mentions_operational_risk": 0,
+    "pages": "33-135",
+    "share_of_filing": 0.7389,
+    "ticker": "XOM",
+    "tokens": 107945,
+    "year": 2023
+   },
+   {
+    "accession_no": "0000034088-25-000010",
+    "chunks": 405,
+    "mentions_operational_risk": 0,
+    "pages": "30-136",
+    "share_of_filing": 0.7514,
+    "ticker": "XOM",
+    "tokens": 117291,
+    "year": 2024
+   },
+   {
+    "accession_no": "0000034088-26-000045",
+    "chunks": 404,
+    "mentions_operational_risk": 0,
+    "pages": "27-129",
+    "share_of_filing": 0.7725,
+    "ticker": "XOM",
+    "tokens": 114315,
+    "year": 2025
+   }
+  ]
+ }
+}

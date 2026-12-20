@@ -1,8 +1,8 @@
 # Warden task runner for Linux/CI. Mirrors scripts/tasks.ps1 (use that on Windows).
-.PHONY: help sync lint format test test-integration up migrate download parse chunk load down ps logs stats doctor smoke precommit ci-local check-env check-ollama
+.PHONY: help sync lint format test test-integration up migrate download parse chunk load chunk-stats down ps logs stats doctor smoke precommit ci-local check-env check-ollama
 
 help:
-	@echo "Available commands: sync lint format test test-integration up migrate download parse chunk load down ps logs stats doctor smoke precommit ci-local"
+	@echo "Available commands: sync lint format test test-integration up migrate download parse chunk load chunk-stats down ps logs stats doctor smoke precommit ci-local"
 
 sync:
 	uv sync
@@ -66,6 +66,10 @@ chunk:
 TENANT ?= firm-a
 load:
 	uv run python -m warden.ingest.load --tenant $(TENANT)
+
+# Phase 1 chunk-statistics report from Postgres (read-only). `stats` is docker stats.
+chunk-stats:
+	uv run python -m warden.ingest.stats --tenant $(TENANT)
 
 # Volumes are kept on purpose (no -v).
 down:
