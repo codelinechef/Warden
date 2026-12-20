@@ -465,7 +465,8 @@
   "section_source counts = chunk_report",
   "token min/median/p95/max = chunk_report",
   "per-filing chunks/tokens/section_source = chunk_report",
-  "parse_report ok filings = manifest"
+  "parse_report ok filings = manifest",
+  "first full load record = database (tenant, filings, chunks, tokens)"
  ],
  "flags": {
   "embedded": 0,
@@ -1008,18 +1009,21 @@
    "timings": null,
    "timings_note": "chunk_report.json holds no timings by design (D-033): a rerun rewrites the same file. Measured runs are recorded in docs/PROGRESS.md."
   },
-  "database_bytes": {
-   "chunks": 58736640,
-   "documents": 139264
-  },
-  "load_last_run": {
-   "peak_rss_mib": 85.7,
+  "load_first_full_run": {
+   "chunks": 22624,
+   "date": "2026-12-20",
+   "filings": 50,
+   "note": "Transcribed from the first full load's printed summary (uv run python -m warden.ingest.load --tenant firm-a), as recorded in PROGRESS, tutorial 13 and COMMANDS.md section 23. That run's own data/reports/load_report.json was overwritten by later skip-only reruns. The code commit of that run was not recorded.",
+   "peak_rss_mib": 85.3,
    "rejected": 0,
-   "skipped": 50,
-   "wall_seconds": 2.2,
-   "written": 0
+   "skipped": 0,
+   "source": "docs/PROGRESS.md, P1.5 entry",
+   "tenant": "firm-a",
+   "tokens": 6654077,
+   "wall_seconds": 12.2,
+   "written": 50
   },
-  "load_note": "From data/reports/load_report.json (git-ignored): the LAST load run, which is a skip-only rerun when nothing changed. First-run timings are in docs/PROGRESS.md.",
+  "load_note": "The load cost is the first full load, recorded when it ran (evals/results/phase1-load-first-run.json; source given in the row). Later load runs and on-disk table sizes change from run to run (skip-only reruns, autovacuum), so they are not in this report: each stats run writes them, with the time, to data/reports/stats_run.json (git-ignored).",
   "parse": {
    "complete_key_items": 48,
    "docling_version": "2.159.1",
@@ -1034,7 +1038,7 @@
  "provenance": {
   "chunk_report_sha256": "fb2cea6f6dcf0fabb81fa96d799268e7ce678298131f68def64d78eebf7a552d",
   "chunking_config_sha256": "45a535cac678e5e03f916414fb84028901d33aae501a432ffd283a035c4b7e71",
-  "code_commit": "31149b445c6c8b0d84042a9b7ff05a96843ea593",
+  "code_commit": "54c802d9432490a4585b3083f914408a481434d5",
   "model_call": "none (statistics only; no model, quantisation or prompt involved)",
   "parse_report_sha256": "662e254faefe3ae3a126f487678d3d738b830048b8e4dfffb51d27cd177f59fe",
   "tenant": "firm-a",
